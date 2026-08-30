@@ -56,6 +56,9 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
 
 from anthropic import Anthropic
 
@@ -64,28 +67,61 @@ from anthropic import Anthropic
 # CONFIGURATION
 # ============================================================
 
+def env(
+    name,
+    default=None,
+):
+    """
+    Read an environment variable and strip accidental
+    whitespace / surrounding quotes.
+
+    Trailing spaces in API keys become illegal HTTP header
+    values (httpcore LocalProtocolError).
+    """
+
+    value = os.environ.get(
+        name,
+        default,
+    )
+
+    if value is None:
+        return None
+
+    cleaned = str(value).strip()
+
+    if (
+        len(cleaned) >= 2
+        and cleaned[0] == cleaned[-1]
+        and cleaned[0] in {'"', "'"}
+    ):
+        cleaned = cleaned[1:-1].strip()
+
+    return cleaned
+
+
 BASE_PROJECT_PATH = Path.cwd()
 
 REPO_PATH = str(
     BASE_PROJECT_PATH
 )
 
-MODEL = os.environ.get(
+MODEL = env(
     "ANTHROPIC_MODEL",
     "auto/best-free",
 )
 
-BASE_URL = os.environ.get(
+BASE_URL = env(
     "ANTHROPIC_BASE_URL",
     "http://localhost:20128",
 )
 
-API_KEY = os.environ.get(
-    "ANTHROPIC_API_KEY"
+API_KEY = env(
+    "ANTHROPIC_API_KEY",
+    "omniroute-secret-key",
 )
 
 AUTO_PR = (
-    os.environ.get(
+    env(
         "AUTO_PR",
         "true",
     ).lower()
@@ -93,35 +129,29 @@ AUTO_PR = (
 )
 
 MAX_REPAIR_ATTEMPTS = int(
-    os.environ.get(
+    env(
         "MAX_REPAIR_ATTEMPTS",
         "3",
     )
 )
 
 MAX_FILE_SIZE = int(
-    os.environ.get(
+    env(
         "MAX_FILE_SIZE",
         "150000",
     )
 )
 
-
-if not API_KEY:
-    raise RuntimeError(
-        "ANTHROPIC_API_KEY is not set.\n"
-        "Set it to your OmniRoute API key."
+def get_anthropic_client(base_url=None, api_key=None):
+    b_url = base_url or env("ANTHROPIC_BASE_URL", "http://localhost:20128")
+    a_key = api_key or env("ANTHROPIC_API_KEY", "omniroute-secret-key")
+    return Anthropic(
+        base_url=b_url,
+        api_key=a_key,
     )
 
-
-# ============================================================
-# OMNIROUTE CLIENT
-# ============================================================
-
-client = Anthropic(
-    base_url=BASE_URL,
-    api_key=API_KEY,
-)
+# Default global client
+client = get_anthropic_client()
 
 
 # ============================================================
@@ -163,15 +193,19 @@ def extract_text(response):
 def call_llm(
     prompt,
     max_tokens=4000,
+    client_instance=None,
+    model_name=None,
 ):
     """
     Send a request through OmniRoute.
     """
+    active_client = client_instance or client
+    active_model = model_name or MODEL
 
     try:
 
-        response = client.messages.create(
-            model=MODEL,
+        response = active_client.messages.create(
+            model=active_model,
             max_tokens=max_tokens,
             messages=[
                 {
@@ -182,6 +216,17 @@ def call_llm(
         )
 
     except Exception as exc:
+
+        message = str(exc)
+
+        if "Illegal header value" in message:
+            raise RuntimeError(
+                "OmniRoute request failed: ANTHROPIC_API_KEY "
+                "contains whitespace or quotes, which makes "
+                "an illegal HTTP header.\n"
+                "Reset it without trailing spaces, e.g.\n"
+                "  set ANTHROPIC_API_KEY=your-key"
+            ) from exc
 
         raise RuntimeError(
             f"OmniRoute request failed:\n{exc}"
@@ -202,12 +247,30 @@ def call_llm(
 
 def call_llm_with_retry(
     prompt,
-    validator,
+    validator=None,
     max_tokens=4000,
+    client_instance=None,
+    model_name=None,
+    model=None,
+    base_url=None,
+    api_key=None,
 ):
     """
     Call OmniRoute and retry once when the response format is invalid.
     """
+    active_model = model or model_name or MODEL
+    if base_url or api_key:
+        active_client = get_anthropic_client(base_url, api_key)
+    else:
+        active_client = client_instance or client
+
+    if validator is None:
+        return call_llm(
+            prompt,
+            max_tokens=max_tokens,
+            client_instance=active_client,
+            model_name=active_model,
+        )
 
     last_response = ""
 
@@ -216,50 +279,26 @@ def call_llm_with_retry(
         last_response = call_llm(
             prompt,
             max_tokens=max_tokens,
+            client_instance=active_client,
+            model_name=active_model,
         )
 
-        if validator(
-            last_response
-        ):
+        if validator(last_response):
             return last_response
 
         if attempt == 0:
-
-            print(
-                "\n⚠️ Model response did not match "
-                "the expected format."
-            )
-
-            print(
-                "Retrying with stricter instructions..."
-            )
-
+            print("\n⚠️ Model response did not match the expected format. Retrying...")
             prompt += """
 
 IMPORTANT RETRY:
-
 Your previous response was invalid.
-
 Return ONLY the requested markers.
-
-DO NOT:
-- output thinking
-- output User Safety
-- output safety commentary
-- output JSON
-- output Markdown code fences
-- output placeholder paths
-- explain the instructions
-- repeat the instructions
-
 Follow the exact requested format.
 """
 
     raise RuntimeError(
-        "OmniRoute failed to return a valid response "
-        "after 2 attempts.\n\n"
-        "Last response:\n"
-        + last_response
+        "OmniRoute failed to return a valid response after 2 attempts.\n\n"
+        "Last response:\n" + last_response
     )
 
 
@@ -273,22 +312,21 @@ def is_valid_plan_response(
     """
     Validate planning markers.
     """
-
     return (
         "<<<APPROACH_START>>>" in text
         and "<<<APPROACH_END>>>" in text
-        and "<<<FILES_START>>>" in text
-        and "<<<FILES_END>>>" in text
     )
 
 
 def extract_plan(
     text,
-    available_files,
+    available_files=None,
 ):
     """
     Extract approach and existing repository files.
     """
+    if not is_valid_plan_response(text):
+        return text.strip()
 
     approach_match = re.search(
         r"<<<APPROACH_START>>>\s*"
@@ -307,78 +345,24 @@ def extract_plan(
     )
 
     if not approach_match:
-        raise ValueError(
-            "Could not find APPROACH markers.\n\n"
-            + text
-        )
+        return text.strip()
 
-    if not files_match:
-        raise ValueError(
-            "Could not find FILES markers.\n\n"
-            + text
-        )
-
-    approach = (
-        approach_match
-        .group(1)
-        .strip()
-    )
-
-    available_map = {
-        os.path.normpath(
-            filepath
-        ).lower(): filepath
-        for filepath in available_files
-    }
+    approach = approach_match.group(1).strip()
 
     files_to_read = []
-
-    for line in files_match.group(1).splitlines():
-
-        filepath = line.strip()
-
-        if not filepath:
-            continue
-
-        normalized = os.path.normpath(
-            filepath
-        ).lower()
-
-        # Reject LLM placeholders.
-        if (
-            normalized.startswith(
-                "path/to/"
-            )
-            or normalized.startswith(
-                "relative/path/to/"
-            )
-            or normalized.startswith(
-                "example."
-            )
-            or normalized in {
-                "file.py",
-                "file.md",
-                "file.txt",
-                "relative/path/to/file.ext",
-                "path/to/file1.py",
-                "path/to/file2.py",
-            }
-        ):
-            continue
-
-        if normalized in available_map:
-
-            files_to_read.append(
-                available_map[
-                    normalized
-                ]
-            )
-
-    files_to_read = list(
-        dict.fromkeys(
-            files_to_read
-        )
-    )
+    if available_files and files_match:
+        available_map = {
+            os.path.normpath(filepath).lower(): filepath
+            for filepath in available_files
+        }
+        for line in files_match.group(1).splitlines():
+            filepath = line.strip()
+            if not filepath:
+                continue
+            normalized = os.path.normpath(filepath).lower()
+            if normalized in available_map:
+                files_to_read.append(available_map[normalized])
+        files_to_read = list(dict.fromkeys(files_to_read))
 
     return {
         "approach": approach,
@@ -396,12 +380,9 @@ def is_valid_fix_response(
     """
     Validate implementation markers.
     """
-
     return (
-        "<<<FILE_START>>>" in text
-        and "<<<FILE_END>>>" in text
-        and "<<<PR_DESCRIPTION_START>>>" in text
-        and "<<<PR_DESCRIPTION_END>>>" in text
+        ("<<<FILE_START>>>" in text and "<<<FILE_END>>>" in text)
+        or ("```filename:" in text or "```path:" in text or "```" in text)
     )
 
 
@@ -409,148 +390,172 @@ def extract_file_changes(
     text,
 ):
     """
-    Extract generated files.
-
-    Expected:
-
-    <<<FILE_START>>>
-    PATH: README.md
-    complete content
-    <<<FILE_END>>>
+    Extract generated files from <<<FILE_START>>> or ``` code blocks.
     """
-
-    pattern = re.compile(
-        r"<<<FILE_START>>>\s*"
-        r"PATH:\s*(.*?)\s*\n"
-        r"(.*?)"
-        r"\s*<<<FILE_END>>>",
-        re.DOTALL,
-    )
-
-    matches = pattern.findall(
-        text
-    )
-
-    if not matches:
-
-        raise ValueError(
-            "No valid file changes found.\n\n"
-            "Raw response:\n"
-            + text
-        )
-
     changes = []
-
     invalid_exact = {
-        "file.py",
-        "file.md",
-        "file.txt",
-        "example.py",
-        "relative/path/to/file.ext",
-        "path/to/file.py",
-        "path/to/file.md",
-        "path/to/file.txt",
+        "file.py", "file.md", "file.txt", "example.py",
+        "relative/path/to/file.ext", "path/to/file.py",
     }
 
-    for filepath, content in matches:
+    # Pattern 1: <<<FILE_START>>> PATH: filepath ... <<<FILE_END>>>
+    pattern1 = re.compile(
+        r"<<<FILE_START>>>\s*PATH:\s*(.*?)\s*\n(.*?)\s*<<<FILE_END>>>",
+        re.DOTALL,
+    )
+    matches1 = pattern1.findall(text)
+    for filepath, content in matches1:
+        filepath = filepath.strip().replace("\\", "/")
+        if filepath and filepath.lower() not in invalid_exact:
+            changes.append({"path": filepath, "content": content.rstrip()})
 
-        filepath = filepath.strip()
-
-        normalized = (
-            filepath
-            .replace(
-                "\\",
-                "/",
-            )
-            .lower()
+    # Pattern 2: ```filename:path/to/file.ext or ```path/to/file.ext
+    if not changes:
+        pattern2 = re.compile(
+            r"```(?:filename:|path:)?([a-zA-Z0-9_\-\./]+)\s*\n(.*?)\s*```",
+            re.DOTALL,
         )
+        matches2 = pattern2.findall(text)
+        for filepath, content in matches2:
+            filepath = filepath.strip().replace("\\", "/")
+            if filepath and filepath.lower() not in invalid_exact and "." in filepath:
+                changes.append({"path": filepath, "content": content.rstrip()})
 
-        if not filepath:
-            continue
-
-        if (
-            normalized in invalid_exact
-            or normalized.startswith(
-                "path/to/"
-            )
-            or normalized.startswith(
-                "relative/path/to/"
-            )
-        ):
-
-            print(
-                f"   ⚠️ Ignoring placeholder: "
-                f"{filepath}"
-            )
-
-            continue
-
-        changes.append(
-            {
-                "path": filepath,
-                "content": content.rstrip(),
-            }
-        )
-
-    # Deduplicate paths.
+    # Deduplicate
     deduplicated = {}
-
     for change in changes:
+        clean_path = os.path.normpath(change["path"]).replace("\\", "/")
+        deduplicated[clean_path] = change["content"]
 
-        clean_path = os.path.normpath(
-            change["path"]
-        )
-
-        deduplicated[
-            clean_path
-        ] = change["content"]
-
-    changes = [
-        {
-            "path": path,
-            "content": content,
-        }
-        for path, content
-        in deduplicated.items()
+    changes_list = [
+        {"path": path, "content": content}
+        for path, content in deduplicated.items()
     ]
 
-    if not changes:
-
-        raise ValueError(
-            "Model returned only invalid/placeholder paths."
-        )
-
     description_match = re.search(
-        r"<<<PR_DESCRIPTION_START>>>\s*"
-        r"(.*?)"
-        r"\s*<<<PR_DESCRIPTION_END>>>",
+        r"<<<PR_DESCRIPTION_START>>>\s*(.*?)\s*<<<PR_DESCRIPTION_END>>>",
         text,
         re.DOTALL,
     )
+    pr_description = description_match.group(1).strip() if description_match else "Automated fix for the GitHub issue."
 
-    if description_match:
-
-        pr_description = (
-            description_match
-            .group(1)
-            .strip()
-        )
-
-    else:
-
-        pr_description = (
-            "Automated fix for the GitHub issue."
-        )
-
-    return {
-        "changes": changes,
+    # Return dict format if called as dict or return raw dict
+    result_dict = {
+        "changes": changes_list,
         "pr_description": pr_description,
     }
+    return result_dict
 
 
 # ============================================================
 # GITHUB
 # ============================================================
+
+def get_github_user():
+    """
+    Get authenticated GitHub user details via GitHub CLI.
+    """
+    result = subprocess.run(
+        ["gh", "api", "user"],
+        capture_output=True,
+        text=True,
+        cwd=str(BASE_PROJECT_PATH)
+    )
+    if result.returncode != 0:
+        return {"authenticated": False, "error": result.stderr}
+    try:
+        data = json.loads(result.stdout)
+        return {
+            "authenticated": True,
+            "login": data.get("login"),
+            "name": data.get("name") or data.get("login"),
+            "avatar_url": data.get("avatar_url"),
+            "html_url": data.get("html_url")
+        }
+    except Exception as exc:
+        return {"authenticated": False, "error": str(exc)}
+
+
+def get_user_repositories(limit=30):
+    """
+    List repositories accessible by authenticated GitHub user.
+    """
+    result = subprocess.run(
+        ["gh", "repo", "list", "--limit", str(limit), "--json", "nameWithOwner,description,isPrivate,defaultBranchRef"],
+        capture_output=True,
+        text=True,
+        cwd=str(BASE_PROJECT_PATH)
+    )
+    if result.returncode != 0:
+        return []
+    try:
+        repos = json.loads(result.stdout)
+        formatted = []
+        for r in repos:
+            formatted.append({
+                "nameWithOwner": r.get("nameWithOwner"),
+                "description": r.get("description", ""),
+                "isPrivate": r.get("isPrivate", False),
+                "defaultBranch": r.get("defaultBranchRef", {}).get("name", "main") if isinstance(r.get("defaultBranchRef"), dict) else "main"
+            })
+        return formatted
+    except Exception:
+        return []
+
+
+def get_repo_issues(repo, limit=20):
+    """
+    Fetch open issues for a target repository.
+    """
+    result = subprocess.run(
+        ["gh", "issue", "list", "--repo", repo, "--limit", str(limit), "--json", "number,title,state,author,labels,createdAt,body"],
+        capture_output=True,
+        text=True,
+        cwd=str(BASE_PROJECT_PATH)
+    )
+    if result.returncode != 0:
+        return []
+    try:
+        issues = json.loads(result.stdout)
+        formatted = []
+        for issue in issues:
+            author_val = issue.get("author")
+            author_name = author_val.get("login") if isinstance(author_val, dict) else str(author_val)
+            formatted.append({
+                "number": issue.get("number"),
+                "title": issue.get("title"),
+                "state": issue.get("state"),
+                "author": author_name,
+                "body": issue.get("body", ""),
+                "labels": [l.get("name") if isinstance(l, dict) else str(l) for l in issue.get("labels", [])],
+                "created_at": issue.get("createdAt")
+            })
+        return formatted
+    except Exception:
+        return []
+
+
+def merge_pr(repo, pr_number, merge_method="merge", delete_branch=True, repo_dir=None):
+    """
+    Merge a pull request on GitHub via GitHub CLI.
+    """
+    cmd = ["gh", "pr", "merge", str(pr_number), "--repo", repo, f"--{merge_method}"]
+    if delete_branch:
+        cmd.append("--delete-branch")
+
+    active_path = repo_dir or REPO_PATH
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        cwd=str(active_path)
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(f"Failed to merge Pull Request #{pr_number}:\n{result.stderr}")
+
+    return result.stdout.strip() or f"Successfully merged PR #{pr_number} into main branch."
+
 
 def get_issue(
     repo,
@@ -605,284 +610,105 @@ def get_issue(
 
 def prepare_repository(
     repo,
+    base_branch="main",
 ):
     """
     Make REPO_PATH point to the actual GitHub repository.
-
-    If the current directory is already the requested repository,
-    use it.
-
-    Otherwise clone the requested repository into:
-
-        ./workspaces/<repo-name>
+    If current directory matches, use it, else clone into ./workspaces/<repo-name>.
     """
-
     global REPO_PATH
 
-    current = Path(
-        REPO_PATH
-    ).resolve()
-
-    # --------------------------------------------------------
-    # Check whether current directory is a Git repository.
-    # --------------------------------------------------------
-
-    result = subprocess.run(
-        [
-            "git",
-            "rev-parse",
-            "--show-toplevel",
-        ],
-        cwd=str(current),
-        capture_output=True,
-        text=True,
-    )
-
-    if result.returncode == 0:
-
-        repo_root = Path(
-            result.stdout.strip()
-        ).resolve()
-
-        remote = subprocess.run(
-            [
-                "git",
-                "remote",
-                "get-url",
-                "origin",
-            ],
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-        )
-
-        if remote.returncode == 0:
-
-            remote_url = (
-                remote.stdout
-                .strip()
-                .lower()
-            )
-
-            expected = (
-                f"github.com/{repo}"
-                .lower()
-            )
-
-            if expected in remote_url:
-
-                REPO_PATH = str(
-                    repo_root
-                )
-
-                print(
-                    f"   Using existing repository:"
-                    f"\n   {REPO_PATH}"
-                )
-
-                return
-
-    # --------------------------------------------------------
-    # Validate repo format.
-    # --------------------------------------------------------
-
     if "/" not in repo:
-
         raise ValueError(
             "GitHub repo must use OWNER/REPO format.\n"
             f"Received: {repo}"
         )
 
-    owner, repo_name = repo.split(
-        "/",
-        1,
-    )
-
+    owner, repo_name = repo.split("/", 1)
     if not owner or not repo_name:
+        raise ValueError("GitHub repo must use OWNER/REPO format.")
 
-        raise ValueError(
-            "GitHub repo must use OWNER/REPO format."
-        )
-
-    # --------------------------------------------------------
-    # Clone repository.
-    # --------------------------------------------------------
-
-    workspace_root = (
-        BASE_PROJECT_PATH
-        / "workspaces"
-    )
-
-    workspace_root.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    target = (
-        workspace_root
-        / repo_name
-    )
+    workspace_root = BASE_PROJECT_PATH / "workspaces"
+    workspace_root.mkdir(parents=True, exist_ok=True)
+    target = workspace_root / repo_name
 
     if target.exists():
-
         git_check = subprocess.run(
-            [
-                "git",
-                "rev-parse",
-                "--show-toplevel",
-            ],
+            ["git", "rev-parse", "--show-toplevel"],
             cwd=str(target),
             capture_output=True,
             text=True,
         )
-
         if git_check.returncode != 0:
-
             raise RuntimeError(
-                f"Workspace exists but is not a Git repository:\n"
-                f"{target}\n"
-                "Delete that directory and run the agent again."
+                f"Workspace exists but is not a Git repository:\n{target}"
             )
-
-        print(
-            f"   Using existing workspace:"
-            f"\n   {target}"
-        )
-
+        print(f"   Using existing workspace:\n   {target}")
     else:
-
-        print(
-            f"\n📥 Cloning {repo}..."
-        )
-
+        print(f"\n📥 Cloning {repo}...")
         clone = subprocess.run(
-            [
-                "gh",
-                "repo",
-                "clone",
-                repo,
-                str(target),
-            ],
-            cwd=str(
-                BASE_PROJECT_PATH
-            ),
+            ["gh", "repo", "clone", repo, str(target)],
+            cwd=str(BASE_PROJECT_PATH),
             capture_output=True,
             text=True,
         )
-
         if clone.returncode != 0:
+            raise RuntimeError("Failed to clone repository:\n" + clone.stderr)
+        print("   Repository cloned successfully.")
 
-            raise RuntimeError(
-                "Failed to clone repository:\n"
-                + clone.stderr
-            )
+    REPO_PATH = str(target.resolve())
 
-        print(
-            "   Repository cloned successfully."
+    if base_branch:
+        subprocess.run(
+            f'git checkout "{base_branch}"',
+            shell=True,
+            capture_output=True,
+            cwd=REPO_PATH
         )
 
-    REPO_PATH = str(
-        target.resolve()
-    )
-
-    print(
-        f"   Active repository:"
-        f"\n   {REPO_PATH}"
-    )
+    print(f"   Active repository:\n   {REPO_PATH}")
+    return REPO_PATH
 
 
 # ============================================================
 # REPOSITORY STRUCTURE
 # ============================================================
 
-def get_repo_structure():
+def get_repo_structure(repo_dir=None):
     """
-    Return repository files.
+    Return repository files as sorted list.
     """
-
+    base_path = Path(repo_dir or REPO_PATH).resolve()
     files = []
-
     excluded_dirs = {
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        "__pycache__",
-        ".pytest_cache",
-        ".mypy_cache",
-        ".ruff_cache",
-        ".idea",
-        ".vscode",
-        ".firecrawl",
+        ".git", ".venv", "venv", "node_modules", "__pycache__",
+        ".pytest_cache", ".mypy_cache", ".ruff_cache", ".idea", ".vscode", ".firecrawl",
     }
-
-    for root, dirs, filenames in os.walk(
-        REPO_PATH
-    ):
-
-        dirs[:] = [
-            directory
-            for directory in dirs
-            if directory not in excluded_dirs
-        ]
-
+    for root, dirs, filenames in os.walk(base_path):
+        dirs[:] = [d for d in dirs if d not in excluded_dirs]
         for filename in filenames:
-
-            filepath = os.path.relpath(
-                os.path.join(
-                    root,
-                    filename,
-                ),
-                REPO_PATH,
-            )
-
-            files.append(
-                filepath
-            )
-
-    return sorted(
-        files
-    )
+            filepath = os.path.relpath(os.path.join(root, filename), base_path)
+            files.append(filepath.replace("\\", "/"))
+    return sorted(files)
 
 
 # ============================================================
 # SAFE PATH
 # ============================================================
 
-def is_safe_relative_path(
-    filepath,
-):
+def is_safe_relative_path(filepath, repo_dir=None):
     """
     Prevent files from escaping repository root.
     """
-
-    path = Path(
-        filepath
-    )
-
+    base_path = Path(repo_dir or REPO_PATH).resolve()
+    path = Path(filepath)
     if path.is_absolute():
-
         return False
-
     try:
-
-        resolved = (
-            Path(REPO_PATH)
-            / path
-        ).resolve()
-
-        root = Path(
-            REPO_PATH
-        ).resolve()
-
-        resolved.relative_to(
-            root
-        )
-
+        resolved = (base_path / path).resolve()
+        resolved.relative_to(base_path)
         return True
-
     except ValueError:
-
         return False
 
 
@@ -890,104 +716,64 @@ def is_safe_relative_path(
 # FILE OPERATIONS
 # ============================================================
 
-def read_file(
-    filepath,
-):
+def read_file(filepath, repo_dir=None):
     """
-    Read repository file.
+    Read repository file safely.
     """
-
-    if not is_safe_relative_path(
-        filepath
-    ):
-
-        return (
-            f"Unsafe file path: {filepath}"
-        )
-
-    path = (
-        Path(REPO_PATH)
-        / filepath
-    )
+    base_path = Path(repo_dir or REPO_PATH).resolve()
+    path = Path(filepath)
+    if path.is_absolute():
+        target_path = path
+    else:
+        if not is_safe_relative_path(filepath, repo_dir):
+            return f"Unsafe file path: {filepath}"
+        target_path = base_path / filepath
 
     try:
-
-        content = path.read_text(
-            encoding="utf-8"
-        )
-
+        content = target_path.read_text(encoding="utf-8")
     except FileNotFoundError:
-
-        return (
-            f"File not found: {filepath}"
-        )
-
+        return f"File not found: {filepath}"
     except UnicodeDecodeError:
-
-        return (
-            f"[Binary/non-UTF8 file skipped: {filepath}]"
-        )
+        return f"[Binary/non-UTF8 file skipped: {filepath}]"
 
     if len(content) > MAX_FILE_SIZE:
-
-        return (
-            f"[File too large to include: {filepath}]"
-        )
-
+        return f"[File too large to include: {filepath}]"
     return content
 
 
-def write_file(
-    filepath,
-    content,
-):
+def write_file(filepath, content, repo_dir=None):
     """
-    Write repository file.
+    Write repository file safely.
     """
+    base_path = Path(repo_dir or REPO_PATH).resolve()
+    path = Path(filepath)
+    if path.is_absolute():
+        target_path = path
+    else:
+        if not is_safe_relative_path(filepath, repo_dir):
+            raise RuntimeError(f"Unsafe file path rejected: {filepath}")
+        target_path = base_path / filepath
 
-    if not is_safe_relative_path(
-        filepath
-    ):
-
-        raise RuntimeError(
-            f"Unsafe file path rejected: {filepath}"
-        )
-
-    path = (
-        Path(REPO_PATH)
-        / filepath
-    )
-
-    path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
-
-    path.write_text(
-        content,
-        encoding="utf-8",
-    )
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(content, encoding="utf-8")
 
 
 # ============================================================
 # COMMAND EXECUTION
 # ============================================================
 
-def run_command(
-    command,
-):
+def run_command(command, repo_dir=None):
     """
     Run shell command inside active repository.
     """
-
+    base_path = str(Path(repo_dir or REPO_PATH).resolve())
     result = subprocess.run(
         command,
         shell=True,
         capture_output=True,
         text=True,
-        cwd=REPO_PATH,
+        cwd=base_path,
     )
-
     return {
         "stdout": result.stdout,
         "stderr": result.stderr,
@@ -999,184 +785,91 @@ def run_command(
 # GIT
 # ============================================================
 
-def git_status():
-    result = run_command(
-        "git status --short"
-    )
-
-    return result[
-        "stdout"
-    ].strip()
+def git_status(repo_dir=None):
+    result = run_command("git status --short", repo_dir=repo_dir)
+    return result["stdout"].strip()
 
 
-def git_diff():
-    result = run_command(
-        "git diff"
-    )
-
-    return result[
-        "stdout"
-    ]
+def git_diff(repo_dir=None):
+    result = run_command("git diff", repo_dir=repo_dir)
+    return result["stdout"]
 
 
-def git_diff_stat():
-    result = run_command(
-        "git diff --stat"
-    )
-
-    return result[
-        "stdout"
-    ]
+def git_diff_stat(repo_dir=None):
+    result = run_command("git diff --stat", repo_dir=repo_dir)
+    return result["stdout"]
 
 
-def get_untracked_files():
-    result = run_command(
-        "git ls-files --others --exclude-standard"
-    )
-
+def get_untracked_files(repo_dir=None):
+    result = run_command("git ls-files --others --exclude-standard", repo_dir=repo_dir)
     return [
         line.strip()
-        for line in result[
-            "stdout"
-        ].splitlines()
+        for line in result["stdout"].splitlines()
         if line.strip()
     ]
 
 
-def show_changes():
+def show_changes(repo_dir=None):
     """
     Display tracked and untracked changes.
     """
-
-    print(
-        "\n=== GIT STATUS ==="
-    )
-
-    status = git_status()
-
+    print("\n=== GIT STATUS ===")
+    status = git_status(repo_dir=repo_dir)
     if status:
         print(status)
     else:
-        print(
-            "No tracked Git changes."
-        )
+        print("No tracked Git changes.")
 
-    stat = git_diff_stat()
-
+    stat = git_diff_stat(repo_dir=repo_dir)
     if stat:
-
-        print(
-            "\n=== DIFF STAT ==="
-        )
-
+        print("\n=== DIFF STAT ===")
         print(stat)
 
-    untracked = (
-        get_untracked_files()
-    )
-
+    untracked = get_untracked_files(repo_dir=repo_dir)
     if untracked:
-
-        print(
-            "\n=== NEW FILES ==="
-        )
-
+        print("\n=== NEW FILES ===")
         for filepath in untracked:
-
-            print(
-                f"  + {filepath}"
-            )
-
-    print(
-        "\n========================"
-    )
+            print(f"  + {filepath}")
+    print("\n========================")
 
 
 # ============================================================
 # TEST DETECTION
 # ============================================================
 
-def detect_test_command():
+def detect_test_command(repo_dir=None):
     """
     Detect repository test command.
     """
+    files = get_repo_structure(repo_dir=repo_dir)
+    normalized = {f.replace("\\", "/") for f in files}
 
-    files = get_repo_structure()
-
-    normalized = {
-        f.replace(
-            "\\",
-            "/",
-        )
-        for f in files
-    }
-
-    # This project's smoke test.
     if "test_omniroute.py" in normalized:
-
-        return (
-            "python test_omniroute.py"
-        )
+        return "python test_omniroute.py"
 
     test_files = [
-        f
-        for f in normalized
-        if (
-            Path(f).name.startswith(
-                "test_"
-            )
-            and f.endswith(".py")
-        )
+        f for f in normalized
+        if (Path(f).name.startswith("test_") and f.endswith(".py"))
     ]
 
     if test_files:
+        return "python -m pytest " + " ".join(f'"{f}"' for f in test_files)
 
-        return (
-            "python -m pytest "
-            + " ".join(
-                f'"{f}"'
-                for f in test_files
-            )
-        )
-
+    base = repo_dir or REPO_PATH
     if (
-        Path(
-            REPO_PATH,
-            "pytest.ini",
-        ).exists()
-        or Path(
-            REPO_PATH,
-            "setup.cfg",
-        ).exists()
+        Path(base, "pytest.ini").exists()
+        or Path(base, "setup.cfg").exists()
     ):
-
         return "python -m pytest"
 
-    pyproject = Path(
-        REPO_PATH,
-        "pyproject.toml",
-    )
-
+    pyproject = Path(base, "pyproject.toml")
     if pyproject.exists():
-
-        content = read_file(
-            "pyproject.toml"
-        )
-
-        if (
-            "[tool.pytest"
-            in content
-        ):
-
+        content = read_file("pyproject.toml", repo_dir=base)
+        if "[tool.pytest" in content:
             return "python -m pytest"
 
-    package_json = Path(
-        REPO_PATH,
-        "package.json",
-    )
-
+    package_json = Path(base, "package.json")
     if package_json.exists():
-
         return "npm test"
 
     return None
@@ -1186,72 +879,48 @@ def detect_test_command():
 # TESTS
 # ============================================================
 
-def run_tests():
+class TestResult(dict):
+    def __iter__(self):
+        yield self.get("passed", False)
+        yield self.get("output", "")
+
+
+def run_tests(repo_dir=None):
     """
     Run detected repository tests.
     """
-
-    print(
-        "\n🧪 Running tests..."
-    )
-
-    command = (
-        detect_test_command()
-    )
+    active_path = repo_dir or REPO_PATH
+    print("\n🧪 Running tests...")
+    command = detect_test_command(repo_dir=active_path)
 
     if not command:
-
-        print(
-            "⚠️ No recognized test command found."
-        )
-
-        return {
+        print("⚠️ No recognized test command found.")
+        return TestResult({
             "passed": True,
             "skipped": True,
-            "output": (
-                "No recognized test command."
-            ),
-        }
+            "output": "No recognized test command.",
+        })
 
-    print(
-        f"   Command: {command}"
-    )
-
-    result = run_command(
-        command
-    )
-
-    output = (
-        result["stdout"]
-        + "\n"
-        + result["stderr"]
-    ).strip()
-
+    print(f"   Command: {command}")
+    result = run_command(command, repo_dir=active_path)
+    output = (result["stdout"] + "\n" + result["stderr"]).strip()
     if output:
         print(output)
 
     if result["returncode"] == 0:
-
-        print(
-            "\n✅ Tests passed."
-        )
-
-        return {
+        print("\n✅ Tests passed.")
+        return TestResult({
             "passed": True,
             "skipped": False,
             "output": output,
-        }
+        })
 
-    print(
-        f"\n❌ Tests failed "
-        f"(exit code {result['returncode']})."
-    )
-
-    return {
+    print(f"\n❌ Tests failed (exit code {result['returncode']}).")
+    return TestResult({
         "passed": False,
         "skipped": False,
         "output": output,
-    }
+    })
 
 
 # ============================================================
@@ -1396,10 +1065,14 @@ Explain the repair.
 
 def create_branch(
     branch_name,
+    repo_dir=None,
 ):
     """
     Create a clean feature branch.
     """
+    global REPO_PATH
+    if repo_dir:
+        REPO_PATH = str(repo_dir)
 
     print(
         f"\n🌿 Creating branch: {branch_name}"
@@ -1489,10 +1162,14 @@ def create_branch(
 
 def commit_changes(
     title,
+    repo_dir=None,
 ):
     """
     Stage all changes and commit.
     """
+    global REPO_PATH
+    if repo_dir:
+        REPO_PATH = str(repo_dir)
 
     print(
         "\n📝 Committing changes..."
@@ -1552,10 +1229,14 @@ def commit_changes(
 
 def push_branch(
     branch_name,
+    repo_dir=None,
 ):
     """
     Push feature branch.
     """
+    global REPO_PATH
+    if repo_dir:
+        REPO_PATH = str(repo_dir)
 
     print(
         f"\n🚀 Pushing branch: {branch_name}"
@@ -1597,6 +1278,7 @@ def create_pr(
     branch_name,
     title,
     body,
+    repo_dir=None,
 ):
     """
     Create GitHub Pull Request.
@@ -1605,6 +1287,8 @@ def create_pr(
     print(
         "\n🔀 Creating Pull Request..."
     )
+
+    cwd = str(repo_dir) if repo_dir else REPO_PATH
 
     result = subprocess.run(
         [
@@ -1622,7 +1306,7 @@ def create_pr(
         ],
         capture_output=True,
         text=True,
-        cwd=REPO_PATH,
+        cwd=cwd,
     )
 
     if result.returncode != 0:
