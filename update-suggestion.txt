@@ -1,0 +1,99 @@
+﻿================================================================================
+  SIDE-KICK AGENT (ISABELLE) — FEATURE & UI IMPROVEMENT SUGGESTIONS
+================================================================================
+Project Path: D:\Side-kick\Github-coding-agent
+Developer: Ashwin Mehta
+Generated: September 2026
+
+--------------------------------------------------------------------------------
+1. UI / FRONTEND IMPROVEMENTS
+--------------------------------------------------------------------------------
+
+[UI-01] Repo & Issue Search / Filtering
+  • Current: Plain list displays up to 30/50 repos/issues with basic vertical scrolling.
+  • Proposal: Add search inputs at the top of RepoPanel and IssuePanel to filter by
+    name, owner, label, or issue title. Add pagination or "Load More" controls.
+
+[UI-02] Live Execution Control (Cancel / Abort Job)
+  • Current: "Solve Issue" starts a non-cancellable background thread in Python.
+  • Proposal: Add a "Stop / Cancel" button to WorkflowPanel. Implement POST /api/solve/{job_id}/cancel
+    to signal thread shutdown or subprocess termination safely.
+
+[UI-03] Interactive Force-Directed Obsidian Graph (Pan / Zoom / Drag)
+  • Current: Canvas in ObsidianGraphPanel uses a static radial layout calculated once.
+  • Proposal: Integrate `d3-force` or `vis-network` (or canvas force simulation loop)
+    allowing users to drag nodes, zoom in/out, pan around, and search nodes by name.
+
+[UI-04] Code Diff & File Change Previewer
+  • Current: Log terminal prints text-based git diffs inside standard terminal output.
+  • Proposal: Add a "Changes" tab or modal in WorkflowPanel that renders split / unified
+    diff views for files modified before committing.
+
+[UI-05] GitHub Pull Request Management UI
+  • Current: Server has a POST /api/merge endpoint, but no button exists in the frontend.
+  • Proposal: When a job completes with a created PR, show a PR banner with PR status,
+    link to GitHub, and a 1-click "Merge PR" button (Merge / Squash / Rebase choices).
+
+[UI-06] Render Markdown in Issue Body Preview
+  • Current: Issue body displays as raw `white-space: pre-wrap` plain text.
+  • Proposal: Add a lightweight Markdown renderer (`react-markdown`) to render headers,
+    code blocks, lists, and links inside the Issue Details section.
+
+[UI-07] Execution History / Previous Runs Drawer
+  • Current: State clears when starting a new solve session; prior jobs are forgotten in UI.
+  • Proposal: Add a side drawer listing past runs (`repo#issue`), status, timestamp, and
+    a link to open the corresponding Obsidian note.
+
+[UI-08] Responsive / Mobile Layout Enhancements
+  • Current: Mobile view stacks panels, but terminal and Obsidian canvas overflow fixed widths.
+  • Proposal: Make the canvas width fluid (`ResizeObserver`) and add collapsible sidebars.
+
+
+--------------------------------------------------------------------------------
+2. BACKEND & AGENT FEATURE IMPROVEMENTS
+--------------------------------------------------------------------------------
+
+[FEAT-01] Persist Config Updates to `.env`
+  • Current: POST /api/config modifies process runtime variables in memory only.
+  • Proposal: Write updated settings back to `.env` file so config survives server restarts.
+
+[FEAT-02] Structured SSE Events (Stream real JSON objects instead of stdout scraping)
+  • Current: Server wraps `sys.stdout` into `LogCapture` and regex-checks emojis to classify logs.
+  • Proposal: Emit structured JSON events directly from `agent.py` and `obsidian.py`
+    (e.g., `{"event": "step_change", "step": 4, "data": {...}}`) for reliable UI step updates.
+
+[FEAT-03] Multi-File / Multi-Iteration Auto-Repair Strategy
+  • Current: `repair_from_test_failure` sends test output back to the LLM in a single pass.
+  • Proposal: Enable interactive tool loops (Read file -> Edit file -> Re-run test) instead
+    of one-shot prompt returns, using Claude Tool Use patterns.
+
+[FEAT-04] Custom Branch Name & Commit Message Templates
+  • Current: Auto-generates branch name `fix/issue-{number}` and standard commit messages.
+  • Proposal: Allow user-configurable templates (e.g. `feat/issue-{number}-{slug}`) in Config Panel.
+
+[FEAT-05] GitHub Token UI Configuration & Auth Check
+  • Current: Backend relies on local `gh` CLI auth state.
+  • Proposal: Allow providing a custom `GITHUB_TOKEN` directly via Config Panel or `.env`,
+    with an inline validation status indicator in the top navbar.
+
+[FEAT-06] Dry-Run Mode / Human-in-the-Loop Approval Step
+  • Current: When AUTO_PR=true, the agent automatically commits, pushes, and creates a PR.
+  • Proposal: Add a "Require Approval before PR Creation" mode where the user can inspect
+    the git diff in the UI and click "Approve & Push PR".
+
+
+--------------------------------------------------------------------------------
+3. ARCHITECTURE & CODE CLEANUP
+--------------------------------------------------------------------------------
+
+[ARCH-01] Remove Unused `streamlit` Dependency
+  • Current: `requirements.txt` includes `streamlit>=1.30.0` but the UI is React + Vite.
+  • Proposal: Clean up `requirements.txt` to keep the dependency footprint small.
+
+[ARCH-02] Unified Branding (Isabelle / Side-Kick Agent)
+  • Current: `pyproject.toml` calls the project "Isabelle", while frontend uses "Side-Kick Agent".
+  • Proposal: Standardize product naming across `pyproject.toml`, `README.md`, and frontend `Navbar.jsx`.
+
+[ARCH-03] Fix Emoji Character Encoding Issues
+  • Current: System files contain broken UTF-8/mojibake sequences for emojis.
+  • Proposal: Audit and fix file encodings across `README.md`, `server.py`, and `obsidian.py`.

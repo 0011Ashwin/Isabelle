@@ -7,6 +7,8 @@ export default function ConfigPanel({ config, onUpdate }) {
     model: '',
     auto_pr: true,
     max_repair_attempts: 3,
+    obsidian_vault_path: '',
+    obsidian_enabled: true,
   })
   const [saved, setSaved] = useState(false)
 
@@ -18,6 +20,8 @@ export default function ConfigPanel({ config, onUpdate }) {
         model: config.model || '',
         auto_pr: config.auto_pr ?? true,
         max_repair_attempts: config.max_repair_attempts ?? 3,
+        obsidian_vault_path: config.obsidian_vault_path || '',
+        obsidian_enabled: config.obsidian_enabled ?? true,
       }))
     }
   }, [config])
@@ -29,6 +33,8 @@ export default function ConfigPanel({ config, onUpdate }) {
     if (form.model) payload.model = form.model
     payload.auto_pr = form.auto_pr
     payload.max_repair_attempts = form.max_repair_attempts
+    if (form.obsidian_vault_path) payload.obsidian_vault_path = form.obsidian_vault_path
+    payload.obsidian_enabled = form.obsidian_enabled
     onUpdate(payload)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -97,6 +103,27 @@ export default function ConfigPanel({ config, onUpdate }) {
             onChange={e => setForm(f => ({ ...f, max_repair_attempts: parseInt(e.target.value) || 0 }))}
           />
         </div>
+
+        <div className="input-group full">
+          <label>Obsidian Vault Path (Second Brain)</label>
+          <input
+            className="input input-mono"
+            value={form.obsidian_vault_path}
+            onChange={e => setForm(f => ({ ...f, obsidian_vault_path: e.target.value }))}
+            placeholder="Relative or absolute path to Obsidian Vault"
+          />
+        </div>
+
+        <div className="input-group">
+          <label>Obsidian Knowledge Graph</label>
+          <select
+            value={form.obsidian_enabled ? 'true' : 'false'}
+            onChange={e => setForm(f => ({ ...f, obsidian_enabled: e.target.value === 'true' }))}
+          >
+            <option value="true">Enabled (Auto-Sync Notes)</option>
+            <option value="false">Disabled</option>
+          </select>
+        </div>
       </div>
 
       <div style={{ marginTop: 24, padding: 16, background: 'var(--surface)', borderRadius: 'var(--radius-sm)' }}>
@@ -108,6 +135,7 @@ export default function ConfigPanel({ config, onUpdate }) {
           <div><span style={{ color: 'var(--text-muted)' }}>Model:</span> <span style={{ color: 'var(--accent-2)', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{config?.model || '—'}</span></div>
           <div><span style={{ color: 'var(--text-muted)' }}>Auto PR:</span> <span style={{ color: config?.auto_pr ? 'var(--success)' : 'var(--warning)' }}>{config?.auto_pr ? 'Enabled' : 'Disabled'}</span></div>
           <div><span style={{ color: 'var(--text-muted)' }}>Repairs:</span> <span>{config?.max_repair_attempts ?? '—'}</span></div>
+          <div style={{ gridColumn: '1 / -1' }}><span style={{ color: 'var(--text-muted)' }}>Obsidian Vault:</span> <span style={{ color: 'var(--accent)', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{config?.obsidian_vault_path || '—'}</span></div>
         </div>
       </div>
     </div>

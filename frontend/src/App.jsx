@@ -4,6 +4,7 @@ import RepoPanel from './components/RepoPanel'
 import IssuePanel from './components/IssuePanel'
 import WorkflowPanel from './components/WorkflowPanel'
 import ConfigPanel from './components/ConfigPanel'
+import ObsidianGraphPanel from './components/ObsidianGraphPanel'
 import VectorBackground from './components/VectorBackground'
 import './App.css'
 
@@ -143,6 +144,9 @@ export default function App() {
             <button className={`tab ${activeTab === 'workflow' ? 'active' : ''}`} onClick={() => setActiveTab('workflow')}>
               ⚡ Workflow
             </button>
+            <button className={`tab ${activeTab === 'graph' ? 'active' : ''}`} onClick={() => setActiveTab('graph')}>
+              🧠 Second Brain (Obsidian)
+            </button>
             <button className={`tab ${activeTab === 'config' ? 'active' : ''}`} onClick={() => setActiveTab('config')}>
               ⚙️ Config
             </button>
@@ -172,6 +176,12 @@ export default function App() {
                 logs={logs}
                 jobStatus={jobStatus}
               />
+            </div>
+          )}
+
+          {activeTab === 'graph' && (
+            <div className="fade-in">
+              <ObsidianGraphPanel />
             </div>
           )}
 
