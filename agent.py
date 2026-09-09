@@ -142,6 +142,21 @@ MAX_FILE_SIZE = int(
     )
 )
 
+OBSIDIAN_VAULT_PATH = env(
+    "OBSIDIAN_VAULT_PATH",
+    str(BASE_PROJECT_PATH / "obsidian_vault"),
+)
+
+OBSIDIAN_ENABLED = (
+    env(
+        "OBSIDIAN_ENABLED",
+        "true",
+    ).lower()
+    == "true"
+)
+
+from obsidian import ObsidianBrain, brain
+
 def get_anthropic_client(base_url=None, api_key=None):
     b_url = base_url or env("ANTHROPIC_BASE_URL", "http://localhost:20128")
     a_key = api_key or env("ANTHROPIC_API_KEY", "omniroute-secret-key")
@@ -1355,6 +1370,9 @@ def solve_issue(
         or "(No issue body provided.)"
     )
 
+    # Log run start to Obsidian Second Brain
+    brain.log_run_start(repo, issue_number, issue["title"], issue_body)
+
     # --------------------------------------------------------
     # 2. PREPARE REPOSITORY
     # --------------------------------------------------------
@@ -1482,6 +1500,9 @@ One per line.
     print(
         f"   Files: {files_to_read}"
     )
+
+    # Log Planner step to Obsidian Second Brain
+    brain.log_planner_step(repo, issue_number, approach, files_to_read, MODEL)
 
     # --------------------------------------------------------
     # 5. READ FILES
@@ -1636,6 +1657,9 @@ Describe the implementation.
         "pr_description"
     ]
 
+    # Log Coder step to Obsidian Second Brain
+    brain.log_coder_step(repo, issue_number, changes, pr_description, MODEL, attempt=0)
+
     # --------------------------------------------------------
     # 7. APPLY
     # --------------------------------------------------------
@@ -1674,6 +1698,9 @@ Describe the implementation.
 
         final_test = run_tests()
 
+        # Log Tester step to Obsidian Second Brain
+        brain.log_tester_step(repo, issue_number, final_test, attempt=attempt)
+
         if final_test[
             "passed"
         ]:
@@ -1693,6 +1720,7 @@ Describe the implementation.
                 "PR creation cancelled."
             )
 
+            brain.log_reviewer_step(repo, issue_number, "", "", success=False)
             return
 
         repaired = (
@@ -1714,6 +1742,9 @@ Describe the implementation.
             "pr_description"
         ]
 
+        # Log Repair Coder step to Obsidian Second Brain
+        brain.log_coder_step(repo, issue_number, changes, pr_description, MODEL, attempt=attempt + 1)
+
         apply_changes(
             changes
         )
@@ -1726,6 +1757,7 @@ Describe the implementation.
             "\n❌ Tests failed."
         )
 
+        brain.log_reviewer_step(repo, issue_number, "", "", success=False)
         return
 
     # --------------------------------------------------------
@@ -1765,6 +1797,7 @@ Describe the implementation.
             "========================================"
         )
 
+        brain.log_reviewer_step(repo, issue_number, "dry-run", "AUTO_PR=false", success=True)
         return
 
     # --------------------------------------------------------
@@ -1842,6 +1875,9 @@ Closes #{issue_number}
         pr_title,
         pr_body,
     )
+
+    # Log Reviewer Step completion in Obsidian Second Brain
+    brain.log_reviewer_step(repo, issue_number, branch_name, pr_url, success=True)
 
     print(
         "\n========================================"
