@@ -1,6 +1,6 @@
-# Autonomous GitHub Coding Agent with Obsidian Second Brain
+﻿# Autonomous GitHub Coding Agent with Obsidian Second Brain (Side-Kick Agent)
 
-An autonomous AI coding agent system powered by **OmniRoute** and integrated with **Obsidian Knowledge Graph** as a Second Brain.
+An autonomous AI coding agent system powered by **OmniRoute** and integrated with an **Obsidian Knowledge Graph** as a Second Brain. Developed by **Ashwin Mehta**.
 
 ---
 
@@ -52,41 +52,61 @@ An autonomous AI coding agent system powered by **OmniRoute** and integrated wit
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
-- **Autonomous Issue to PR Pipeline**: Planner → Coder → Tester → Reviewer
-- **Obsidian Knowledge Graph**: Every run, step, tool call, model invocation, decision, error, and result is formatted into connected Markdown files using Obsidian WikiLinks (`[[Node Name]]`).
-- **Interactive Graph Visualization**: View nodes and edges directly in the Web UI dashboard or open the vault folder in Obsidian for native Graph View exploration.
-- **Auto-Repair Loop**: Detects failed test runs and invokes repair iterations before PR creation.
-
----
-
-## 📁 Obsidian Vault Structure
-
-Notes are saved under `obsidian_vault/`:
-- `00 - Index.md` — Central Hub note for the entire Second Brain.
-- `Agents/` — Execution run notes (`Run_repo_issue_num.md`).
-- `Steps/` — Workflow stage notes (`Step - Planner`, `Step - Coder`, `Step - Tester`, `Step - Reviewer`).
-- `LLM_Calls/` — Model prompt/completion call records.
-- `Tools/` — Tool execution nodes (`Tool - read_file`, `Tool - write_file`, `Tool - run_tests`, `Tool - git`, `Tool - gh_cli`).
-- `Models/` — LLM model nodes (`Model - auto_best-free`).
-- `Decisions/` — Solution approach and implementation strategy nodes.
-- `Errors/` — Test failures and error trace nodes.
-- `Results/` — Final and stage result nodes.
-- `GitHub/` — Repositories, Issues, and Pull Requests nodes.
+- **Autonomous Issue-to-PR Pipeline**: Automated stage orchestrator running Planner → Coder → Tester → Reviewer.
+- **Obsidian Second Brain Knowledge Graph**: Every run, workflow step, tool call, model invocation, decision, error trace, and PR creation is stored as connected Markdown notes using Obsidian WikiLinks (`[[Node Name]]`).
+- **Interactive 2D Graph Visualizer**: Built-in HTML5 Canvas visualization in the React dashboard for inspecting vault nodes, edges, and connections.
+- **Auto-Repair Loop**: Automatically captures test execution failures and performs iterative self-healing code repairs up to `MAX_REPAIR_ATTEMPTS`.
+- **FastAPI & SSE Streaming Backend**: Real-time server streaming agent log events via Server-Sent Events to the web dashboard.
+- **OmniRoute LLM Integration**: Powered by local/remote LLM endpoints (`auto/best-free`) via standard OpenAI/Anthropic SDK interfaces.
 
 ---
 
-## 🚀 Quick Start
+## 📁 Repository Structure
 
-### 1. Environment Setup
-
-```bash
-cd Github-coding-agent
-pip install -r requirements.txt
+```
+Github-coding-agent/
+├── agent.py                 # Core 12-step autonomous coding agent workflow & prompt logic
+├── server.py                # FastAPI server, CORS middleware & SSE streaming endpoints
+├── obsidian.py              # Obsidian Second Brain Markdown note generator & graph parser
+├── requirements.txt         # Backend Python dependencies
+├── pyproject.toml           # Project metadata and configuration
+├── update-suggestion.txt    # Recommended UI and feature roadmap suggestions
+├── obsidian_vault/          # Markdown Knowledge Graph vault
+│   ├── 00 - Index.md        # Main Second Brain entry hub
+│   ├── Agents/              # Run execution nodes
+│   ├── Steps/               # Stage workflow nodes (Planner, Coder, Tester, Reviewer)
+│   ├── LLM_Calls/           # Prompt & completion call records
+│   ├── Tools/               # Tool execution nodes
+│   ├── Models/              # LLM engine notes
+│   ├── Decisions/           # Architectural approach nodes
+│   ├── Errors/              # Test failures and error traces
+│   ├── Results/             # Final and stage result nodes
+│   └── GitHub/              # Repositories, Issues, and PR nodes
+└── frontend/                # React 19 + Vite dashboard
+    ├── src/
+    │   ├── components/      # UI components (Navbar, RepoPanel, IssuePanel, WorkflowPanel, ObsidianGraphPanel)
+    │   ├── App.jsx          # Dashboard application hub
+    │   └── App.css          # Glassmorphism dark theme styles
+    └── package.json
 ```
 
-Set environment variables in `.env`:
+---
+
+## 🚀 Quick Start Guide
+
+### 1. Prerequisites
+
+- Python 3.10+
+- Node.js 18+ & npm
+- GitHub CLI (`gh`) logged in with `gh auth login`
+- OmniRoute or Anthropic API compatible proxy server running locally (default: `http://localhost:20128`)
+
+### 2. Environment Configuration
+
+Create a `.env` file in the root directory:
+
 ```env
 ANTHROPIC_BASE_URL=http://localhost:20128
 ANTHROPIC_API_KEY=omniroute-secret-key
@@ -97,18 +117,30 @@ OBSIDIAN_VAULT_PATH=obsidian_vault
 OBSIDIAN_ENABLED=true
 ```
 
-### 2. Run Backend API Server
+### 3. Backend Setup & Run
 
 ```bash
+# Install Python dependencies
+pip install -r requirements.txt
+
+# Start FastAPI server (runs on port 8787)
 python server.py
 ```
 
-### 3. Run Frontend Dashboard
+### 4. Frontend Setup & Run
 
 ```bash
 cd frontend
+
+# Install Node dependencies
 npm install
+
+# Start Vite dev server (runs on http://localhost:5173)
 npm run dev
 ```
 
-Open the dashboard in your browser and click on the **🧠 Second Brain (Obsidian)** tab to explore the knowledge graph!
+---
+
+## 🧠 Obsidian Second Brain Integration
+
+Open the `obsidian_vault` directory in **Obsidian Desktop** to view the native graph view, or navigate to the **🧠 Second Brain (Obsidian)** tab inside the React Web UI to explore nodes interactively!
