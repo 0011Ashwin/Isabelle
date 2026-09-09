@@ -55,6 +55,8 @@ class ConfigUpdateRequest(BaseModel):
     model: str | None = None
     auto_pr: bool | None = None
     max_repair_attempts: int | None = None
+    obsidian_vault_path: str | None = None
+    obsidian_enabled: bool | None = None
 
 
 # ============================================================
@@ -143,6 +145,8 @@ async def get_config():
         "model": agent.MODEL,
         "auto_pr": agent.AUTO_PR,
         "max_repair_attempts": agent.MAX_REPAIR_ATTEMPTS,
+        "obsidian_vault_path": str(agent.brain.vault_path),
+        "obsidian_enabled": agent.brain.enabled,
     }
 
 
@@ -163,11 +167,31 @@ async def update_config(req: ConfigUpdateRequest):
     if req.max_repair_attempts is not None:
         agent.MAX_REPAIR_ATTEMPTS = req.max_repair_attempts
         os.environ["MAX_REPAIR_ATTEMPTS"] = str(req.max_repair_attempts)
+    if req.obsidian_vault_path is not None:
+        agent.OBSIDIAN_VAULT_PATH = req.obsidian_vault_path
+        os.environ["OBSIDIAN_VAULT_PATH"] = req.obsidian_vault_path
+        agent.brain.vault_path = Path(req.obsidian_vault_path)
+    if req.obsidian_enabled is not None:
+        agent.OBSIDIAN_ENABLED = req.obsidian_enabled
+        os.environ["OBSIDIAN_ENABLED"] = str(req.obsidian_enabled).lower()
+        agent.brain.enabled = req.obsidian_enabled
 
-    # Reinitialize client
+    # Reinitialize client & brain
     agent.client = agent.get_anthropic_client()
+    agent.brain._ensure_folders()
+    agent.brain.init_core_nodes()
 
     return {"status": "updated"}
+
+
+@app.get("/api/obsidian/vault")
+async def obsidian_vault_summary():
+    return agent.brain.get_vault_summary()
+
+
+@app.get("/api/obsidian/graph")
+async def obsidian_graph():
+    return agent.brain.get_graph_data()
 
 
 @app.get("/api/github/user")
