@@ -1,6 +1,14 @@
 """
-FastAPI backend server for the Github Coding Agent UI.
-Wraps agent.py functions into REST API endpoints with SSE streaming.
+FastAPI backend server for Isabelle (GitHub Coding Agent).
+Supercharged with:
+- Autonomous 4-Stage Coding Agent (OmniRoute + Pytest Repair + PR Creation)
+- PowerPoint Presentation Generator (.pptx)
+- Microsoft Word Technical Report Generator (.docx)
+- Multi-File Deep Code Generation & Scaffolding Engine
+- Automated Code Refactoring & Security Review Engine
+- Exhaustive Test Suite Synthesizer
+- Autonomous GitHub Issue Triage & Creator
+- SSE Log Streaming & Obsidian Second Brain Vault
 """
 
 import asyncio
@@ -10,21 +18,30 @@ import sys
 import threading
 import queue
 import io
-from contextlib import redirect_stdout
+import subprocess
 from pathlib import Path
+from datetime import datetime
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-# Import agent functions
+# Import core agent and generator modules
 import agent
+from generators.presentation_gen import generate_issue_presentation, PresentationBuilder, EXPORT_DIR
+from generators.document_gen import generate_issue_doc, DocumentBuilder
+import generators.code_engine as code_engine
 
-app = FastAPI(title="Github Coding Agent API")
+app = FastAPI(
+    title="Isabelle Coding Agent API",
+    description="Supercharged Autonomous GitHub Engineering Agent",
+    version="2.0.0"
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,7 +53,7 @@ app.add_middleware(
 
 
 # ============================================================
-# MODELS
+# PYDANTIC REQUEST MODELS
 # ============================================================
 
 class SolveIssueRequest(BaseModel):
@@ -58,13 +75,69 @@ class ConfigUpdateRequest(BaseModel):
     obsidian_vault_path: str | None = None
     obsidian_enabled: bool | None = None
 
+# Presentation & Document Models
+class GeneratePPTRequest(BaseModel):
+    repo: str | None = None
+    issue_number: int | None = None
+    title: str | None = None
+    subtitle: str | None = None
+    custom_topic: str | None = None
+
+class GenerateDocRequest(BaseModel):
+    repo: str | None = None
+    issue_number: int | None = None
+    title: str | None = None
+    subtitle: str | None = None
+    custom_spec: str | None = None
+
+# Code Engine Models
+class CodeGenerateRequest(BaseModel):
+    prompt: str
+    tech_stack: str = "Python / FastAPI"
+    project_name: str = "isabelle_project"
+    context: str = ""
+
+class CodeRefactorRequest(BaseModel):
+    code: str
+    instructions: str = "Modernize, add type hints, improve error handling and clean architecture"
+    language: str = "python"
+
+class TestSynthesizeRequest(BaseModel):
+    code: str
+    language: str = "python"
+    framework: str = "pytest"
+    context: str = ""
+
+class CodeReviewRequest(BaseModel):
+    code: str
+    language: str = "python"
+    context: str = ""
+
+# GitHub Issue Intelligence Models
+class IssueTriageRequest(BaseModel):
+    repo: str | None = None
+    issue_number: int | None = None
+    title: str | None = None
+    body: str | None = None
+    labels: list[str] = []
+
+class CreateIssueRequest(BaseModel):
+    repo: str
+    title: str
+    body: str
+    labels: list[str] = []
+
+class DraftPRRequest(BaseModel):
+    repo: str
+    issue_number: int
+    changes_summary: str | None = None
+
 
 # ============================================================
-# STATUS TRACKING
+# STATUS TRACKING & LOG CAPTURE
 # ============================================================
 
 active_jobs = {}
-
 
 class JobStatus:
     def __init__(self):
@@ -75,7 +148,7 @@ class JobStatus:
         self.log_queue = queue.Queue()
 
     def add_log(self, message, log_type="info"):
-        entry = {"message": message, "type": log_type}
+        entry = {"message": message, "type": log_type, "timestamp": datetime.now().isoformat()}
         self.logs.append(entry)
         self.log_queue.put(entry)
 
@@ -88,12 +161,8 @@ class JobStatus:
         }
 
 
-# ============================================================
-# LOG CAPTURE
-# ============================================================
-
 class LogCapture(io.StringIO):
-    """Captures print output and sends to job status."""
+    """Captures print output and translates into typed SSE log stream."""
 
     def __init__(self, job: JobStatus):
         super().__init__()
@@ -130,12 +199,17 @@ class LogCapture(io.StringIO):
 
 
 # ============================================================
-# API ROUTES
+# API ROUTES: SYSTEM & CONFIG
 # ============================================================
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "agent": "Isabelle",
+        "version": "2.0.0",
+        "features": ["code_generation", "ppt_export", "docx_export", "issue_triage", "obsidian_vault"]
+    }
 
 
 @app.get("/api/config")
@@ -184,6 +258,10 @@ async def update_config(req: ConfigUpdateRequest):
     return {"status": "updated"}
 
 
+# ============================================================
+# API ROUTES: OBSIDIAN SECOND BRAIN
+# ============================================================
+
 @app.get("/api/obsidian/vault")
 async def obsidian_vault_summary():
     return agent.brain.get_vault_summary()
@@ -194,10 +272,13 @@ async def obsidian_graph():
     return agent.brain.get_graph_data()
 
 
+# ============================================================
+# API ROUTES: GITHUB INTEGRATION
+# ============================================================
+
 @app.get("/api/github/user")
 async def github_user():
-    result = agent.get_github_user()
-    return result
+    return agent.get_github_user()
 
 
 @app.get("/api/github/repos")
@@ -209,9 +290,304 @@ async def github_repos():
 @app.get("/api/github/repos/{owner}/{repo}/issues")
 async def repo_issues(owner: str, repo: str):
     full_repo = f"{owner}/{repo}"
-    issues = agent.get_repo_issues(full_repo, limit=30)
+    issues = agent.get_repo_issues(full_repo, limit=50)
     return {"issues": issues}
 
+
+@app.post("/api/github/issues/create")
+async def create_issue_endpoint(req: CreateIssueRequest):
+    """
+    Create a new issue on GitHub using gh CLI.
+    """
+    cmd = ["gh", "issue", "create", "--repo", req.repo, "--title", req.title, "--body", req.body]
+    if req.labels:
+        cmd.extend(["--label", ",".join(req.labels)])
+
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, cwd=str(agent.BASE_PROJECT_PATH))
+        if res.returncode != 0:
+            raise HTTPException(500, f"Failed to create GitHub issue: {res.stderr}")
+
+        issue_url = res.stdout.strip()
+        # Parse issue number from url if available
+        issue_num = issue_url.split('/')[-1] if '/' in issue_url else "1"
+        return {
+            "status": "created",
+            "url": issue_url,
+            "number": issue_num,
+            "message": f"Issue created successfully: {issue_url}"
+        }
+    except Exception as exc:
+        raise HTTPException(500, str(exc))
+
+
+@app.post("/api/github/issues/triage")
+async def triage_issue_endpoint(req: IssueTriageRequest):
+    """
+    Autonomous deep triage: complexity scoring, root cause hypothesis, and solution roadmap.
+    """
+    title = req.title or ""
+    body = req.body or ""
+    labels = req.labels
+
+    if req.repo and req.issue_number and (not title or not body):
+        try:
+            issue_raw = agent.get_issue(req.repo, req.issue_number)
+            title = issue_raw.get("title", title)
+            body = issue_raw.get("body", body)
+            if not labels:
+                labels = [l.get("name") if isinstance(l, dict) else str(l) for l in issue_raw.get("labels", [])]
+        except Exception:
+            pass
+
+    if not title:
+        raise HTTPException(400, "Issue title or valid repo + issue_number required for triage.")
+
+    triage_result = code_engine.triage_github_issue(
+        issue_title=title,
+        issue_body=body,
+        labels=labels,
+        repo_context=req.repo or "Standard Codebase"
+    )
+
+    return triage_result
+
+
+@app.post("/api/github/issues/draft-pr")
+async def draft_pr_endpoint(req: DraftPRRequest):
+    """
+    Generate production-grade PR title, body, checklist, and release notes.
+    """
+    issue_data = {}
+    if req.repo and req.issue_number:
+        try:
+            issue_data = agent.get_issue(req.repo, req.issue_number)
+        except Exception:
+            pass
+
+    title = issue_data.get("title", f"Fix issue #{req.issue_number}")
+    body = issue_data.get("body", "")
+
+    prompt = f"""
+You are Isabelle's Principal Release Engineer.
+Draft a comprehensive, production-ready GitHub Pull Request description for Issue #{req.issue_number}:
+
+Issue Title: {title}
+Issue Context: {body}
+Changes Summary: {req.changes_summary or 'Resolved boundary condition errors, added regression tests, and audited type safety.'}
+
+Include:
+- Summary of changes
+- Root Cause Analysis
+- Verification & Test Proof (Pytest results)
+- Checklist for Reviewers
+- Rollback plan
+"""
+    pr_text = agent.call_llm_with_retry(prompt, max_tokens=3000)
+    return {
+        "pr_title": f"fix({req.repo.split('/')[-1]}): resolve #{req.issue_number} - {title}",
+        "pr_body": pr_text,
+    }
+
+
+# ============================================================
+# API ROUTES: PRESENTATION & DOCUMENT GENERATION
+# ============================================================
+
+@app.post("/api/generate/ppt")
+async def generate_ppt_endpoint(req: GeneratePPTRequest):
+    """
+    Generate professional Google-styled PowerPoint presentation (.pptx).
+    """
+    try:
+        issue_data = {}
+        if req.repo and req.issue_number:
+            try:
+                issue_data = agent.get_issue(req.repo, req.issue_number)
+            except Exception:
+                pass
+
+        if not issue_data:
+            issue_data = {
+                "number": req.issue_number or 1,
+                "title": req.title or req.custom_topic or "Technical Architecture Overview",
+                "body": req.subtitle or "Autonomous analysis and architecture presentation generated by Isabelle.",
+                "author": "Isabelle Agent",
+                "labels": ["architecture", "feature"]
+            }
+
+        saved_path = generate_issue_presentation(
+            issue_data=issue_data,
+            repo_name=req.repo or "",
+            plan_data={"approach": req.custom_topic or "Autonomous architectural resolution"},
+        )
+
+        filename = os.path.basename(saved_path)
+        return {
+            "status": "success",
+            "filename": filename,
+            "download_url": f"/api/download/{filename}",
+            "file_size": os.path.getsize(saved_path),
+            "generated_at": datetime.now().isoformat(),
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to generate presentation: {str(exc)}")
+
+
+@app.post("/api/generate/doc")
+async def generate_doc_endpoint(req: GenerateDocRequest):
+    """
+    Generate professional Google-styled Microsoft Word technical report (.docx).
+    """
+    try:
+        issue_data = {}
+        if req.repo and req.issue_number:
+            try:
+                issue_data = agent.get_issue(req.repo, req.issue_number)
+            except Exception:
+                pass
+
+        if not issue_data:
+            issue_data = {
+                "number": req.issue_number or 1,
+                "title": req.title or "Technical Specification & Architecture Report",
+                "body": req.custom_spec or req.subtitle or "Comprehensive engineering specification generated by Isabelle.",
+                "author": "Isabelle Agent",
+                "labels": ["specification", "engineering"]
+            }
+
+        saved_path = generate_issue_doc(
+            issue_data=issue_data,
+            repo_name=req.repo or "",
+            plan_data={"approach": req.custom_spec or "Modular clean architecture implementation"},
+        )
+
+        filename = os.path.basename(saved_path)
+        return {
+            "status": "success",
+            "filename": filename,
+            "download_url": f"/api/download/{filename}",
+            "file_size": os.path.getsize(saved_path),
+            "generated_at": datetime.now().isoformat(),
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to generate document: {str(exc)}")
+
+
+@app.get("/api/download/{filename}")
+async def download_file_endpoint(filename: str):
+    """
+    Secure file download endpoint for generated docs and presentations.
+    """
+    # Sanitize filename
+    clean_filename = os.path.basename(filename)
+    file_path = EXPORT_DIR / clean_filename
+
+    if not file_path.exists():
+        raise HTTPException(404, f"File {clean_filename} not found.")
+
+    media_type = "application/vnd.openxmlformats-officedocument.presentationml.presentation" if filename.endswith(".pptx") else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    return FileResponse(
+        path=str(file_path),
+        filename=clean_filename,
+        media_type=media_type
+    )
+
+
+@app.get("/api/exports")
+async def list_exports():
+    """
+    List all generated artifacts available for download.
+    """
+    exports = []
+    if EXPORT_DIR.exists():
+        for f in sorted(EXPORT_DIR.iterdir(), key=os.path.getmtime, reverse=True):
+            if f.is_file() and (f.suffix in [".pptx", ".docx", ".pdf"]):
+                exports.append({
+                    "filename": f.name,
+                    "type": "presentation" if f.suffix == ".pptx" else "document",
+                    "size": f.stat().st_size,
+                    "created_at": datetime.fromtimestamp(f.stat().st_mtime).isoformat(),
+                    "download_url": f"/api/download/{f.name}"
+                })
+    return {"exports": exports}
+
+
+# ============================================================
+# API ROUTES: DEEP CODE GENERATION & REFACTORING
+# ============================================================
+
+@app.post("/api/code/generate")
+async def generate_code_endpoint(req: CodeGenerateRequest):
+    """
+    Multi-file project scaffolding & deep code synthesis.
+    Generates complete, production-grade files.
+    """
+    try:
+        result = code_engine.generate_multi_file_scaffold(
+            prompt=req.prompt,
+            tech_stack=req.tech_stack,
+            project_name=req.project_name,
+            context=req.context
+        )
+        return result
+    except Exception as exc:
+        raise HTTPException(500, f"Code generation failed: {str(exc)}")
+
+
+@app.post("/api/code/refactor")
+async def refactor_code_endpoint(req: CodeRefactorRequest):
+    """
+    Deep automated refactoring with clean design patterns and type safety.
+    """
+    try:
+        result = code_engine.deep_refactor_code(
+            code_content=req.code,
+            instructions=req.instructions,
+            language=req.language
+        )
+        return result
+    except Exception as exc:
+        raise HTTPException(500, f"Code refactoring failed: {str(exc)}")
+
+
+@app.post("/api/code/synthesize-tests")
+async def synthesize_tests_endpoint(req: TestSynthesizeRequest):
+    """
+    Synthesize comprehensive unit, boundary, and edge-case test suites.
+    """
+    try:
+        result = code_engine.synthesize_test_suite(
+            source_code_or_spec=req.code,
+            language=req.language,
+            framework=req.framework,
+            context=req.context
+        )
+        return result
+    except Exception as exc:
+        raise HTTPException(500, f"Test synthesis failed: {str(exc)}")
+
+
+@app.post("/api/code/review")
+async def review_code_endpoint(req: CodeReviewRequest):
+    """
+    Perform deep static code review, security audit, and quality scoring.
+    """
+    try:
+        result = code_engine.perform_code_review(
+            code_or_diff=req.code,
+            language=req.language,
+            context=req.context
+        )
+        return result
+    except Exception as exc:
+        raise HTTPException(500, f"Code review failed: {str(exc)}")
+
+
+# ============================================================
+# API ROUTES: AUTONOMOUS SOLVE PIPELINE & SSE STREAMING
+# ============================================================
 
 @app.post("/api/solve")
 async def start_solve(req: SolveIssueRequest):
