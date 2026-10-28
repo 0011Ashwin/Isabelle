@@ -91,6 +91,16 @@ export default function App() {
     startSolve(selectedRepo, issue)
   }
 
+  async function handleCancel() {
+    if (!job) return
+    try {
+      await fetch(`${API_BASE}/solve/${encodeURIComponent(job.job_id)}/cancel`, {
+        method: 'POST',
+      })
+      setLogs(prev => [...prev, { message: '🛑 Cancellation requested by user.', type: 'warning' }])
+    } catch { /* ignore */ }
+  }
+
   async function startSolve(repoToUse = selectedRepo, issueToUse = selectedIssue) {
     if (!repoToUse || !issueToUse) return
     setLogs([])
@@ -119,6 +129,9 @@ export default function App() {
           if (log.type === 'heartbeat') return
           if (log.type === 'final') {
             setJobStatus(log.status)
+            if (log.status === 'cancelled') {
+              setLogs(prev => [...prev, { message: '🛑 Job stopped by user. No changes were pushed.', type: 'warning' }])
+            }
             evtSource.close()
             return
           }
@@ -279,6 +292,7 @@ export default function App() {
                   selectedRepo={selectedRepo}
                   selectedIssue={selectedIssue}
                   onSolve={() => startSolve(selectedRepo, selectedIssue)}
+                  onCancel={handleCancel}
                   logs={logs}
                   jobStatus={jobStatus}
                   onBackToIssues={() => setWizardStep('issues')}

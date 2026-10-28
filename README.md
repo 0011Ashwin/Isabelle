@@ -59,7 +59,7 @@ An autonomous AI coding agent system powered by **OmniRoute** and integrated wit
 - **Interactive 2D Graph Visualizer**: Built-in HTML5 Canvas visualization in the React dashboard for inspecting vault nodes, edges, and connections.
 - **Auto-Repair Loop**: Automatically captures test execution failures and performs iterative self-healing code repairs up to `MAX_REPAIR_ATTEMPTS`.
 - **FastAPI & SSE Streaming Backend**: Real-time server streaming agent log events via Server-Sent Events to the web dashboard.
-- **OmniRoute LLM Integration**: Powered by local/remote LLM endpoints (`auto/best-free`) via standard OpenAI/Anthropic SDK interfaces.
+- **FreeLLMAPI Integration**: Powered by the local OpenAI-compatible router through its `/v1` API.
 
 ---
 
@@ -101,16 +101,17 @@ Github-coding-agent/
 - Python 3.10+
 - Node.js 18+ & npm
 - GitHub CLI (`gh`) logged in with `gh auth login`
-- OmniRoute or Anthropic API compatible proxy server running locally (default: `http://localhost:20128`)
+- FreeLLMAPI running locally (default: `http://127.0.0.1:31415`)
 
 ### 2. Environment Configuration
 
 Create a `.env` file in the root directory:
 
 ```env
-ANTHROPIC_BASE_URL=http://localhost:20128
-ANTHROPIC_API_KEY=omniroute-secret-key
-ANTHROPIC_MODEL=auto/best-free
+Free_LLM_BASE_URL=http://127.0.0.1:31415/v1
+Free_LLM_API_KEY=your-freellmapi-key
+Free_LLM_MODEL=auto
+# ANTHROPIC_* names remain supported as backward-compatible aliases.
 AUTO_PR=true
 MAX_REPAIR_ATTEMPTS=3
 OBSIDIAN_VAULT_PATH=obsidian_vault

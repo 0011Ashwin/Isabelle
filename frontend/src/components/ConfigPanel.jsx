@@ -53,12 +53,12 @@ export default function ConfigPanel({ config, onUpdate }) {
 
       <div className="config-grid">
         <div className="input-group full">
-          <label>OmniRoute Base URL</label>
+          <label>FreeLLMAPI Base URL</label>
           <input
             className="input input-mono"
             value={form.base_url}
             onChange={e => setForm(f => ({ ...f, base_url: e.target.value }))}
-            placeholder="http://localhost:20128"
+            placeholder="http://127.0.0.1:31415/v1"
           />
         </div>
 
@@ -74,12 +74,12 @@ export default function ConfigPanel({ config, onUpdate }) {
         </div>
 
         <div className="input-group">
-          <label>OmniRoute Model</label>
+          <label>FreeLLMAPI Model</label>
           <input
             className="input input-mono"
             value={form.model}
             onChange={e => setForm(f => ({ ...f, model: e.target.value }))}
-            placeholder="auto/best-free"
+            placeholder="auto"
           />
         </div>
 
@@ -134,15 +134,15 @@ export default function ConfigPanel({ config, onUpdate }) {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, fontSize: 13 }}>
           <div>
-            <span style={{ color: 'var(--text-muted)' }}>OmniRoute LLM:</span>{' '}
+            <span style={{ color: 'var(--text-muted)' }}>FreeLLMAPI:</span>{' '}
             <span style={{ color: 'var(--g-blue)', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-              {config?.base_url || 'http://localhost:20128'}
+              {config?.base_url || 'http://127.0.0.1:31415/v1'}
             </span>
           </div>
           <div>
             <span style={{ color: 'var(--text-muted)' }}>Model ID:</span>{' '}
             <span style={{ color: 'var(--g-yellow)', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-              {config?.model || 'auto/best-free'}
+              {config?.model || 'auto'}
             </span>
           </div>
           <div>

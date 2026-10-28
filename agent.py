@@ -1,5 +1,5 @@
 """
-Autonomous GitHub Coding Agent powered by OmniRoute.
+Autonomous GitHub Coding Agent powered by FreeLLMAPI.
 
 Workflow:
 
@@ -9,11 +9,11 @@ Workflow:
         ↓
     Read repository structure
         ↓
-    OmniRoute plans solution
+    FreeLLMAPI plans solution
         ↓
     Read relevant files
         ↓
-    OmniRoute generates implementation
+    FreeLLMAPI generates implementation
         ↓
     Apply changes
         ↓
@@ -31,8 +31,8 @@ Workflow:
 
 Environment variables:
 
-    ANTHROPIC_API_KEY
-    ANTHROPIC_BASE_URL
+    Free_LLM_API_KEY
+    Free_LLM_BASE_URL
     ANTHROPIC_MODEL
     AUTO_PR
     MAX_REPAIR_ATTEMPTS
@@ -40,9 +40,9 @@ Environment variables:
 
 Example:
 
-    set ANTHROPIC_BASE_URL=http://localhost:20128
-    set ANTHROPIC_API_KEY=YOUR_OMNIROUTE_KEY
-    set ANTHROPIC_MODEL=auto/best-free
+    set Free_LLM_BASE_URL=http://127.0.0.1:31415
+    set Free_LLM_API_KEY=YOUR_FREELLMAPI_KEY
+    set ANTHROPIC_MODEL=auto
     set AUTO_PR=true
     set MAX_REPAIR_ATTEMPTS=3
 
@@ -60,7 +60,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from anthropic import Anthropic
+from openai import OpenAI
+import openai
 
 
 # ============================================================
@@ -105,20 +106,26 @@ REPO_PATH = str(
     BASE_PROJECT_PATH
 )
 
-MODEL = env(
-    "ANTHROPIC_MODEL",
-    "auto/best-free",
-)
+MODEL = env("Free_LLM_MODEL") or env("ANTHROPIC_MODEL", "auto")
 
-BASE_URL = env(
+# FreeLLMAPI is OpenAI-compatible. Keep the old ANTHROPIC_* names as
+# fallbacks so existing configurations continue to work.
+BASE_URL = env("Free_LLM_BASE_URL") or env(
     "ANTHROPIC_BASE_URL",
-    "http://localhost:20128",
+    "http://127.0.0.1:31415",
+)
+API_KEY = env("Free_LLM_API_KEY") or env(
+    "ANTHROPIC_API_KEY",
+    "freellmapi-local",
 )
 
-API_KEY = env(
-    "ANTHROPIC_API_KEY",
-    "omniroute-secret-key",
-)
+
+def normalize_base_url(base_url):
+    """Return an OpenAI SDK base URL that targets the API namespace."""
+    normalized = str(base_url).strip().rstrip("/")
+    if not re.search(r"/v\d+$", normalized):
+        normalized += "/v1"
+    return normalized
 
 AUTO_PR = (
     env(
@@ -157,16 +164,43 @@ OBSIDIAN_ENABLED = (
 
 from obsidian import ObsidianBrain, brain
 
-def get_anthropic_client(base_url=None, api_key=None):
-    b_url = base_url or env("ANTHROPIC_BASE_URL", "http://localhost:20128")
-    a_key = api_key or env("ANTHROPIC_API_KEY", "omniroute-secret-key")
-    return Anthropic(
+def get_llm_client(base_url=None, api_key=None):
+    """
+    Create an OpenAI-compatible client pointed at the local FreeLLMAPI server.
+
+    FreeLLMAPI exposes an OpenAI-compatible /v1/chat/completions endpoint,
+    so we use the OpenAI Python SDK with base_url/api_key overrides.
+    """
+    b_url = normalize_base_url(base_url or BASE_URL)
+    a_key = api_key or API_KEY
+    return OpenAI(
         base_url=b_url,
         api_key=a_key,
     )
 
+
 # Default global client
-client = get_anthropic_client()
+client = get_llm_client()
+
+
+# ============================================================
+# JOB CANCELLATION
+# ============================================================
+
+# Populated by server.py when a user cancels a running solve job.
+# The solve loop polls this set between stages so a cancelled job
+# aborts cleanly instead of racing to create a Pull Request.
+CANCELLED_JOBS = set()
+
+
+def is_cancelled(job_id):
+    """Return True if the given job has been requested to stop."""
+    return job_id in CANCELLED_JOBS
+
+
+def cancel_job(job_id):
+    """Mark a job as cancelled. Safe to call for unknown job_ids."""
+    CANCELLED_JOBS.add(job_id)
 
 
 # ============================================================
@@ -175,34 +209,38 @@ client = get_anthropic_client()
 
 def extract_text(response):
     """
-    Extract visible text blocks.
+    Extract the visible assistant text from a FreeLLMAPI chat completion.
 
-    OmniRoute/free models may return ThinkingBlock objects,
-    so response.content[0].text cannot be assumed.
+    FreeLLMAPI returns OpenAI-shaped responses (response.choices[0].message.content),
+    but some routed models also emit reasoning blocks. We prefer the visible
+    message content and fall back to reasoning text only if nothing else exists.
     """
-
     parts = []
 
-    for block in response.content:
+    try:
+        choices = getattr(response, "choices", None) or []
+    except Exception:
+        choices = []
 
-        if getattr(
-            block,
-            "type",
-            None,
-        ) == "text":
+    for choice in choices:
+        msg = getattr(choice, "message", None)
+        if msg is None:
+            continue
+        content = getattr(msg, "content", None)
+        if content:
+            parts.append(content)
 
-            text = getattr(
-                block,
-                "text",
-                "",
-            )
+    if not parts:
+        # Some reasoning-only models put output in reasoning / reasoning_details
+        for choice in choices:
+            msg = getattr(choice, "message", None)
+            if msg is None:
+                continue
+            reasoning = getattr(msg, "reasoning", None)
+            if reasoning:
+                parts.append(reasoning)
 
-            if text:
-                parts.append(text)
-
-    return "\n".join(
-        parts
-    ).strip()
+    return "\n".join(parts).strip()
 
 
 def call_llm(
@@ -212,14 +250,14 @@ def call_llm(
     model_name=None,
 ):
     """
-    Send a request through OmniRoute.
+    Send a request through the local FreeLLMAPI server.
     """
     active_client = client_instance or client
     active_model = model_name or MODEL
 
     try:
 
-        response = active_client.messages.create(
+        response = active_client.chat.completions.create(
             model=active_model,
             max_tokens=max_tokens,
             messages=[
@@ -236,7 +274,7 @@ def call_llm(
 
         if "Illegal header value" in message:
             raise RuntimeError(
-                "OmniRoute request failed: ANTHROPIC_API_KEY "
+                "FreeLLMAPI request failed: ANTHROPIC_API_KEY "
                 "contains whitespace or quotes, which makes "
                 "an illegal HTTP header.\n"
                 "Reset it without trailing spaces, e.g.\n"
@@ -244,7 +282,7 @@ def call_llm(
             ) from exc
 
         raise RuntimeError(
-            f"OmniRoute request failed:\n{exc}"
+            f"FreeLLMAPI request failed:\n{exc}"
         ) from exc
 
     text = extract_text(
@@ -254,7 +292,7 @@ def call_llm(
     if not text:
 
         raise RuntimeError(
-            "OmniRoute returned no visible text."
+            "FreeLLMAPI returned no visible text."
         )
 
     return text
@@ -271,11 +309,11 @@ def call_llm_with_retry(
     api_key=None,
 ):
     """
-    Call OmniRoute and retry once when the response format is invalid.
+    Call FreeLLMAPI and retry once when the response format is invalid.
     """
     active_model = model or model_name or MODEL
     if base_url or api_key:
-        active_client = get_anthropic_client(base_url, api_key)
+        active_client = get_llm_client(base_url, api_key)
     else:
         active_client = client_instance or client
 
@@ -312,7 +350,7 @@ Follow the exact requested format.
 """
 
     raise RuntimeError(
-        "OmniRoute failed to return a valid response after 2 attempts.\n\n"
+        "FreeLLMAPI failed to return a valid response after 2 attempts.\n\n"
         "Last response:\n" + last_response
     )
 
@@ -859,6 +897,9 @@ def detect_test_command(repo_dir=None):
     files = get_repo_structure(repo_dir=repo_dir)
     normalized = {f.replace("\\", "/") for f in files}
 
+    if "test_free_llmapi.py" in normalized:
+        return "python test_free_llmapi.py"
+
     if "test_omniroute.py" in normalized:
         return "python test_omniroute.py"
 
@@ -992,7 +1033,7 @@ def repair_from_test_failure(
     attempt,
 ):
     """
-    Ask OmniRoute to repair a failed implementation.
+    Ask FreeLLMAPI to repair a failed implementation.
     """
 
     print(
@@ -1341,14 +1382,28 @@ def create_pr(
 def solve_issue(
     repo,
     issue_number,
+    job_id=None,
 ):
     """
     Complete GitHub Issue → PR workflow.
+
+    If `job_id` is provided the pipeline checks for cancellation between
+    stages so a user-requested stop aborts cleanly before any side effects
+    (branch creation, commit, push, or PR creation).
     """
+
+    def _check_cancel(stage_name):
+        """Raise a clean cancellation error if the job was cancelled."""
+        if job_id and is_cancelled(job_id):
+            raise RuntimeError(
+                f"Job cancelled by user during stage: {stage_name}"
+            )
 
     # --------------------------------------------------------
     # 1. FETCH ISSUE
     # --------------------------------------------------------
+
+    _check_cancel("fetch issue")
 
     print(
         f"\n1. Fetching issue #{issue_number}..."
@@ -1376,6 +1431,8 @@ def solve_issue(
     # --------------------------------------------------------
     # 2. PREPARE REPOSITORY
     # --------------------------------------------------------
+
+    _check_cancel("prepare repository")
 
     print(
         "\n2. Preparing local Git repository..."
@@ -1415,8 +1472,10 @@ def solve_issue(
     # 4. PLAN
     # --------------------------------------------------------
 
+    _check_cancel("plan solution")
+
     print(
-        "\n4. Analyzing issue with OmniRoute..."
+        "\n4. Analyzing issue with FreeLLMAPI..."
     )
 
     analysis_prompt = f"""
@@ -1570,9 +1629,11 @@ One per line.
     # 6. GENERATE FIX
     # --------------------------------------------------------
 
+    _check_cancel("generate fix")
+
     print(
         "\n6. Generating code/documentation "
-        "with OmniRoute..."
+        "with FreeLLMAPI..."
     )
 
     fix_prompt = f"""
@@ -1664,6 +1725,8 @@ Describe the implementation.
     # 7. APPLY
     # --------------------------------------------------------
 
+    _check_cancel("apply changes")
+
     print(
         "\n7. Applying changes..."
     )
@@ -1695,6 +1758,8 @@ Describe the implementation.
     for attempt in range(
         MAX_REPAIR_ATTEMPTS + 1
     ):
+
+        _check_cancel("test/repair loop")
 
         final_test = run_tests()
 
@@ -1764,6 +1829,8 @@ Describe the implementation.
     # 10. FINAL REVIEW
     # --------------------------------------------------------
 
+    _check_cancel("final review")
+
     print(
         "\n10. Final changes:"
     )
@@ -1803,6 +1870,8 @@ Describe the implementation.
     # --------------------------------------------------------
     # 12. AUTONOMOUS PR
     # --------------------------------------------------------
+
+    _check_cancel("autonomous PR")
 
     print(
         "\n========================================"
@@ -1863,7 +1932,7 @@ All detected tests passed.
 ## Generated By
 
 Autonomous GitHub Coding Agent
-using OmniRoute / {MODEL}
+using FreeLLMAPI / {MODEL}
 
 Closes #{issue_number}
 """
@@ -1919,7 +1988,7 @@ if __name__ == "__main__":
     )
 
     print(
-        " Powered by OmniRoute"
+        " Powered by FreeLLMAPI"
     )
 
     print(

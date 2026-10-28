@@ -1,7 +1,7 @@
 """
 FastAPI backend server for Isabelle (GitHub Coding Agent).
 Supercharged with:
-- Autonomous 4-Stage Coding Agent (OmniRoute + Pytest Repair + PR Creation)
+- Autonomous 4-Stage Coding Agent (FreeLLMAPI + Pytest Repair + PR Creation)
 - PowerPoint Presentation Generator (.pptx)
 - Microsoft Word Technical Report Generator (.docx)
 - Multi-File Deep Code Generation & Scaffolding Engine
@@ -139,12 +139,18 @@ class DraftPRRequest(BaseModel):
 
 active_jobs = {}
 
+# Set of job_ids whose running thread has been asked to stop.
+# The agent checks this set between pipeline stages and bails out early.
+cancelled_jobs = set()
+
+
 class JobStatus:
     def __init__(self):
         self.logs = []
         self.status = "pending"
         self.result = None
         self.error = None
+        self.cancelled = False
         self.log_queue = queue.Queue()
 
     def add_log(self, message, log_type="info"):
@@ -224,38 +230,104 @@ async def get_config():
     }
 
 
+def _persist_env(updates):
+    """
+    Persist configuration updates back to the .env file so settings survive
+    server restarts. Only the keys we actually manage are rewritten.
+    """
+    env_path = Path(".env")
+    lines = []
+    if env_path.exists():
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+
+    # Map config keys to env var names
+    key_map = {
+        "base_url": "Free_LLM_BASE_URL",
+        "api_key": "Free_LLM_API_KEY",
+        "model": "Free_LLM_MODEL",
+        "auto_pr": "AUTO_PR",
+        "max_repair_attempts": "MAX_REPAIR_ATTEMPTS",
+        "obsidian_vault_path": "OBSIDIAN_VAULT_PATH",
+        "obsidian_enabled": "OBSIDIAN_ENABLED",
+    }
+
+    written = set()
+    new_lines = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            existing_key = stripped.split("=", 1)[0].strip()
+            if existing_key in key_map.values():
+                # Replace the value for this key if we have an update for it
+                for config_key, env_key in key_map.items():
+                    if env_key == existing_key and config_key in updates:
+                        new_lines.append(f"{env_key}={updates[config_key]}")
+                        written.add(env_key)
+                        break
+                else:
+                    new_lines.append(line)
+                continue
+        new_lines.append(line)
+
+    # Append any keys that were not already present
+    for config_key, env_key in key_map.items():
+        if config_key in updates and env_key not in written:
+            new_lines.append(f"{env_key}={updates[config_key]}")
+
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
 @app.post("/api/config")
 async def update_config(req: ConfigUpdateRequest):
+    updates = {}
+    connection_changed = False
     if req.base_url:
         agent.BASE_URL = req.base_url
+        os.environ["Free_LLM_BASE_URL"] = req.base_url
         os.environ["ANTHROPIC_BASE_URL"] = req.base_url
+        updates["base_url"] = req.base_url
+        connection_changed = True
     if req.api_key:
         agent.API_KEY = req.api_key
+        os.environ["Free_LLM_API_KEY"] = req.api_key
         os.environ["ANTHROPIC_API_KEY"] = req.api_key
+        updates["api_key"] = req.api_key
+        connection_changed = True
     if req.model:
         agent.MODEL = req.model
+        os.environ["Free_LLM_MODEL"] = req.model
         os.environ["ANTHROPIC_MODEL"] = req.model
+        updates["model"] = req.model
     if req.auto_pr is not None:
         agent.AUTO_PR = req.auto_pr
         os.environ["AUTO_PR"] = str(req.auto_pr).lower()
+        updates["auto_pr"] = str(req.auto_pr).lower()
     if req.max_repair_attempts is not None:
         agent.MAX_REPAIR_ATTEMPTS = req.max_repair_attempts
         os.environ["MAX_REPAIR_ATTEMPTS"] = str(req.max_repair_attempts)
+        updates["max_repair_attempts"] = str(req.max_repair_attempts)
     if req.obsidian_vault_path is not None:
         agent.OBSIDIAN_VAULT_PATH = req.obsidian_vault_path
         os.environ["OBSIDIAN_VAULT_PATH"] = req.obsidian_vault_path
+        updates["obsidian_vault_path"] = req.obsidian_vault_path
         agent.brain.vault_path = Path(req.obsidian_vault_path)
     if req.obsidian_enabled is not None:
         agent.OBSIDIAN_ENABLED = req.obsidian_enabled
         os.environ["OBSIDIAN_ENABLED"] = str(req.obsidian_enabled).lower()
+        updates["obsidian_enabled"] = str(req.obsidian_enabled).lower()
         agent.brain.enabled = req.obsidian_enabled
 
-    # Reinitialize client & brain
-    agent.client = agent.get_anthropic_client()
+    # Persist to .env so settings survive restarts
+    if updates:
+        _persist_env(updates)
+        if connection_changed:
+            agent.client = agent.get_llm_client(agent.BASE_URL, agent.API_KEY)
+
+    # Reinitialize the Obsidian brain after configuration changes.
     agent.brain._ensure_folders()
     agent.brain.init_core_nodes()
 
-    return {"status": "updated"}
+    return {"status": "updated", "persisted": list(updates.keys())}
 
 
 # ============================================================
@@ -608,23 +680,52 @@ async def start_solve(req: SolveIssueRequest):
 
         try:
             sys.stdout = log_capture
-            agent.solve_issue(req.repo, req.issue_number)
+            agent.solve_issue(req.repo, req.issue_number, job_id=job_id)
             log_capture.flush()
             job.status = "completed"
             job.result = {"message": f"Successfully processed issue #{req.issue_number}"}
             job.add_log("Workflow completed successfully!", "success")
         except Exception as exc:
             log_capture.flush()
-            job.status = "failed"
-            job.error = str(exc)
-            job.add_log(f"Error: {str(exc)}", "error")
+            # A cancelled job reports a clean "cancelled" status rather than a failure.
+            if job_id in cancelled_jobs:
+                job.status = "cancelled"
+                job.cancelled = True
+                job.error = None
+                job.add_log("🛑 Job cancelled by user.", "warning")
+            else:
+                job.status = "failed"
+                job.error = str(exc)
+                job.add_log(f"Error: {str(exc)}", "error")
         finally:
             sys.stdout = old_stdout
+            cancelled_jobs.discard(job_id)
 
     thread = threading.Thread(target=run_solve, daemon=True)
     thread.start()
 
     return {"job_id": job_id, "status": "started"}
+
+
+@app.post("/api/solve/{job_id:path}/cancel")
+async def cancel_solve(job_id: str):
+    """
+    Request that a running solve job stop.
+
+    The agent checks for cancellation between pipeline stages, so a job
+    aborts cleanly before any git side effects (branch/commit/push/PR).
+    """
+    if job_id not in active_jobs:
+        raise HTTPException(404, "Job not found")
+
+    job = active_jobs[job_id]
+    if job.status not in ("running", "pending"):
+        return {"status": "already_finished", "job_id": job_id}
+
+    cancelled_jobs.add(job_id)
+    agent.cancel_job(job_id)
+    job.add_log("🛑 Cancellation requested by user. Finishing current step...", "warning")
+    return {"status": "cancelling", "job_id": job_id}
 
 
 @app.get("/api/solve/{job_id:path}/status")

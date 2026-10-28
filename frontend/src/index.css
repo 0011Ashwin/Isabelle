@@ -1,53 +1,53 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
 :root {
-  /* Google Quad-Color Palette */
-  --g-blue: #1a73e8;
-  --g-red: #ea4335;
-  --g-yellow: #fbbc04;
-  --g-green: #34a853;
+  /* White AI workspace palette */
+  --g-blue: #635bff;
+  --g-red: #e85d75;
+  --g-yellow: #d39a2c;
+  --g-green: #20a486;
 
   /* Transparent tints */
-  --g-blue-dim: rgba(26, 115, 232, 0.10);
-  --g-blue-glow: rgba(26, 115, 232, 0.22);
-  --g-red-dim: rgba(234, 67, 53, 0.10);
-  --g-red-glow: rgba(234, 67, 53, 0.22);
-  --g-yellow-dim: rgba(251, 188, 4, 0.12);
-  --g-yellow-glow: rgba(251, 188, 4, 0.22);
-  --g-green-dim: rgba(52, 168, 83, 0.10);
-  --g-green-glow: rgba(52, 168, 83, 0.22);
+  --g-blue-dim: rgba(99, 91, 255, 0.09);
+  --g-blue-glow: rgba(99, 91, 255, 0.20);
+  --g-red-dim: rgba(232, 93, 117, 0.09);
+  --g-red-glow: rgba(232, 93, 117, 0.20);
+  --g-yellow-dim: rgba(211, 154, 44, 0.10);
+  --g-yellow-glow: rgba(211, 154, 44, 0.20);
+  --g-green-dim: rgba(32, 164, 134, 0.09);
+  --g-green-glow: rgba(32, 164, 134, 0.20);
 
   /* White canvas surfaces */
   --bg-primary: #ffffff;
-  --bg-secondary: #f8f9fa;
+  --bg-secondary: #f7f8fc;
   --bg-card: #ffffff;
-  --bg-card-hover: #f8f9fa;
+  --bg-card-hover: #fbfbfe;
   --bg-glass: rgba(255, 255, 255, 0.92);
-  --surface: #f8f9fa;
-  --surface-hover: #f1f3f4;
-  --surface-active: #e8eaed;
+  --surface: #f6f7fb;
+  --surface-hover: #eef0f8;
+  --surface-active: #e8e9f5;
 
   /* Borders */
-  --border: #dadce0;
-  --border-light: #c2c8d0;
-  --border-glow: rgba(26, 115, 232, 0.35);
+  --border: #e2e5ee;
+  --border-light: #cbd1df;
+  --border-glow: rgba(99, 91, 255, 0.30);
 
   /* Typography — Google Material text scale */
-  --text-primary: #202124;
-  --text-secondary: #3c4043;
-  --text-muted: #5f6368;
+  --text-primary: #171a2b;
+  --text-secondary: #454a61;
+  --text-muted: #737991;
 
   /* Status */
-  --danger: #ea4335;
-  --success: #34a853;
-  --warning: #f29900;
-  --info: #1a73e8;
+  --danger: #d94b67;
+  --success: #168a70;
+  --warning: #b47a16;
+  --info: #635bff;
 
   /* Radii & transitions */
   --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-lg: 18px;
   --radius-xl: 24px;
   --transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -60,7 +60,10 @@
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: var(--bg-primary);
+  background:
+    radial-gradient(circle at 8% 0%, rgba(99, 91, 255, 0.045), transparent 28rem),
+    radial-gradient(circle at 94% 18%, rgba(32, 164, 134, 0.035), transparent 24rem),
+    var(--bg-primary);
   color: var(--text-primary);
   min-height: 100vh;
   overflow-x: hidden;
@@ -84,17 +87,7 @@ body {
 .google-gradient-bar {
   height: 3px;
   width: 100%;
-  background: linear-gradient(
-    90deg,
-    var(--g-blue)   0%,
-    var(--g-blue)  25%,
-    var(--g-red)   25%,
-    var(--g-red)   50%,
-    var(--g-yellow) 50%,
-    var(--g-yellow) 75%,
-    var(--g-green)  75%,
-    var(--g-green) 100%
-  );
+  background: linear-gradient(90deg, #635bff, #8b5cf6 52%, #20a486);
 }
 
 /* ===== SUBTLE BACKGROUND TEXTURE ===== */
@@ -110,18 +103,17 @@ body {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse 800px 600px at 10% 10%, rgba(26, 115, 232, 0.04) 0%, transparent 60%),
-    radial-gradient(ellipse 600px 500px at 90% 15%, rgba(234, 67, 53, 0.03) 0%, transparent 60%),
-    radial-gradient(ellipse 600px 500px at 88% 88%, rgba(52, 168, 83, 0.03) 0%, transparent 60%),
-    radial-gradient(ellipse 500px 400px at 12% 85%, rgba(251, 188, 4, 0.03) 0%, transparent 60%);
+    radial-gradient(ellipse 800px 600px at 10% 10%, rgba(99, 91, 255, 0.035) 0%, transparent 60%),
+    radial-gradient(ellipse 600px 500px at 90% 15%, rgba(139, 92, 246, 0.025) 0%, transparent 60%),
+    radial-gradient(ellipse 600px 500px at 88% 88%, rgba(32, 164, 134, 0.025) 0%, transparent 60%);
 }
 .vector-grid {
   position: absolute;
   inset: 0;
   opacity: 0.018;
   background-image:
-    linear-gradient(rgba(26, 115, 232, 0.6) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(26, 115, 232, 0.6) 1px, transparent 1px);
+    linear-gradient(rgba(99, 91, 255, 0.45) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 91, 255, 0.45) 1px, transparent 1px);
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
 }
@@ -538,6 +530,17 @@ body {
   border-color: var(--g-green);
 }
 
+.pipeline-step-node.cancelled {
+  border-color: rgba(158, 171, 181, 0.40);
+  background: rgba(158, 171, 181, 0.05);
+  opacity: 0.7;
+}
+.pipeline-step-node.cancelled .step-status-icon {
+  background: var(--text-muted);
+  color: #ffffff;
+  border-color: var(--text-muted);
+}
+
 /* ===== AUTO-REPAIR BANNER ===== */
 .auto-repair-banner {
   display: flex;
@@ -592,6 +595,7 @@ body {
 .status-pill.repairing { background: var(--g-red-dim); color: var(--g-red); border: 1px solid rgba(234, 67, 53, 0.30); animation: pulse 1.5s infinite; }
 .status-pill.success { background: var(--g-green-dim); color: var(--g-green); border: 1px solid rgba(52, 168, 83, 0.30); }
 .status-pill.failed  { background: var(--g-red-dim); color: var(--g-red); border: 1px solid rgba(234, 67, 53, 0.30); }
+.status-pill.cancelled { background: rgba(158, 171, 181, 0.12); color: var(--text-muted); border: 1px solid rgba(158, 171, 181, 0.35); }
 
 /* ===== TERMINAL — keep dark background, it's intentional for logs ===== */
 .terminal {

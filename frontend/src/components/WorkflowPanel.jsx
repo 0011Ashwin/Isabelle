@@ -81,6 +81,7 @@ function analyzeExecutionState(logs, jobStatus) {
   else if (currentGranularStep >= 1) activeStageIndex = 0
 
   if (jobStatus === 'completed') activeStageIndex = 3
+  if (jobStatus === 'cancelled') activeStageIndex = -1
 
   // Auto-Repair detection
   const isRepairing =
@@ -119,6 +120,7 @@ export default function WorkflowPanel({
   selectedRepo,
   selectedIssue,
   onSolve,
+  onCancel,
   logs,
   jobStatus,
   onBackToIssues,
@@ -132,6 +134,7 @@ export default function WorkflowPanel({
   const isRunning = jobStatus === 'running'
   const isDone = jobStatus === 'completed'
   const isFailed = jobStatus === 'failed' || jobStatus === 'error'
+  const isCancelled = jobStatus === 'cancelled'
 
   const {
     currentGranularStep,
@@ -215,6 +218,8 @@ export default function WorkflowPanel({
                   ? 'success'
                   : isFailed
                   ? 'failed'
+                  : isCancelled
+                  ? 'cancelled'
                   : 'idle'
               }`}
             >
@@ -226,6 +231,8 @@ export default function WorkflowPanel({
                 ? '✅ Pipeline Succeeded'
                 : isFailed
                 ? '❌ Pipeline Failed'
+                : isCancelled
+                ? '⏹️ Job Cancelled'
                 : 'Ready to Run'}
             </span>
 
@@ -246,6 +253,16 @@ export default function WorkflowPanel({
                 <>🚀 Launch Pipeline</>
               )}
             </button>
+
+            {isRunning && onCancel && (
+              <button
+                className="btn btn-danger btn-sm"
+                onClick={onCancel}
+                style={{ minWidth: 120 }}
+              >
+                ⏹️ Stop Job
+              </button>
+            )}
           </div>
         </div>
 
@@ -326,10 +343,12 @@ export default function WorkflowPanel({
           {PIPELINE_STAGES.map((stage, idx) => {
             const isCompleted = isDone || (activeStageIndex > idx)
             const isActive = isRunning && activeStageIndex === idx
+            const isCancelled = jobStatus === 'cancelled'
 
             let nodeClass = `pipeline-step-node ${stage.classKey}`
             if (isActive) nodeClass += ' active'
             if (isCompleted) nodeClass += ' completed'
+            if (isCancelled) nodeClass += ' cancelled'
 
             return (
               <div key={stage.id} className={nodeClass}>
