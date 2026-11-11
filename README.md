@@ -116,6 +116,13 @@ AUTO_PR=true
 MAX_REPAIR_ATTEMPTS=3
 OBSIDIAN_VAULT_PATH=obsidian_vault
 OBSIDIAN_ENABLED=true
+LLM_TRACE_ENABLED=true
+LLM_TRACE_DIR=obsidian_vault/LLM_Calls
+LANGCHAIN_API_KEY=your-langsmith-key
+LANGCHAIN_TRACING_V2=true
+LANGSMITH_TRACING=true
+LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_PROJECT=Isabelle
 ```
 
 ### 3. Backend Setup & Run
@@ -127,6 +134,17 @@ pip install -r requirements.txt
 # Start FastAPI server (runs on port 8787)
 python server.py
 ```
+
+If Isabelle is already running on port `8787`, running `python server.py`
+again now reports that the existing server is being used instead of showing a
+bind error. To intentionally use another port, set `ISABELLE_PORT` first.
+
+Every FreeLLMAPI request and response is recorded as a separate local JSONL
+entry under `obsidian_vault/LLM_Calls/model_calls.jsonl` and, when LangSmith
+credentials are configured, as an `llm` run in the `Isabelle` project. The
+dashboard/API can read recent records from `GET /api/llm/traces`. Isabelle
+creates a repository understanding snapshot before issue planning and supports
+code, DOCX, PPTX, and PDF generation.
 
 ### 4. Frontend Setup & Run
 
