@@ -62,6 +62,7 @@ load_dotenv()
 
 from openai import OpenAI
 import openai
+from tracing import recent_calls, trace_model_call
 
 
 # ============================================================
@@ -162,6 +163,10 @@ OBSIDIAN_ENABLED = (
     == "true"
 )
 
+LLM_TRACE_ENABLED = (
+    env("LLM_TRACE_ENABLED", "true").lower() == "true"
+)
+
 from obsidian import ObsidianBrain, brain
 
 def get_llm_client(base_url=None, api_key=None):
@@ -257,15 +262,20 @@ def call_llm(
 
     try:
 
-        response = active_client.chat.completions.create(
+        request = lambda: active_client.chat.completions.create(
             model=active_model,
             max_tokens=max_tokens,
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
+            messages=[{"role": "user", "content": prompt}],
+        )
+        response = (
+            trace_model_call(
+                request,
+                prompt=prompt,
+                model=active_model,
+                base_url=BASE_URL,
+            )
+            if LLM_TRACE_ENABLED
+            else request()
         )
 
     except Exception as exc:
@@ -743,6 +753,26 @@ def get_repo_structure(repo_dir=None):
             filepath = os.path.relpath(os.path.join(root, filename), base_path)
             files.append(filepath.replace("\\", "/"))
     return sorted(files)
+
+
+def get_repo_context(repo_dir=None):
+    """Build a bounded, factual snapshot before any issue implementation."""
+    base_path = Path(repo_dir or REPO_PATH).resolve()
+    files = get_repo_structure(base_path)
+    priority_names = {
+        "README.md", "pyproject.toml", "requirements.txt", "package.json",
+        "Dockerfile", "docker-compose.yml", "Makefile",
+    }
+    tree = "\n".join(files)
+    if len(tree) > 16000:
+        tree = tree[:16000] + f"\n... ({len(files)} files total; tree truncated)"
+    context_parts = ["REPOSITORY FILE TREE:\n" + tree]
+    for filepath in files:
+        if Path(filepath).name in priority_names:
+            content = read_file(filepath, repo_dir=str(base_path))
+            if not content.startswith(("[Binary", "File not found:", "[File too large")):
+                context_parts.append(f"\n--- {filepath} ---\n{content[:6000]}")
+    return "\n".join(context_parts)[:40000]
 
 
 # ============================================================
@@ -1298,6 +1328,36 @@ def push_branch(
         f"\n🚀 Pushing branch: {branch_name}"
     )
 
+    fetch = run_command(
+        f'git fetch origin "{branch_name}"'
+    )
+
+    if (
+        fetch["returncode"] != 0
+        and "couldn't find remote ref" not in fetch["stderr"].lower()
+    ):
+        raise RuntimeError(
+            "git fetch failed before push:\n"
+            + fetch["stderr"]
+        )
+
+    remote_branch = run_command(
+        f'git rev-parse --verify "refs/remotes/origin/{branch_name}"'
+    )
+
+    if remote_branch["returncode"] == 0:
+        integrate = run_command(
+            f'git rebase "origin/{branch_name}"'
+        )
+
+        if integrate["returncode"] != 0:
+            run_command("git rebase --abort")
+            raise RuntimeError(
+                "git push blocked because the remote branch contains commits "
+                "that could not be rebased automatically:\n"
+                + integrate["stderr"]
+            )
+
     result = run_command(
         f'git push -u origin "{branch_name}"'
     )
@@ -1457,6 +1517,7 @@ def solve_issue(
     structure = "\n".join(
         available_files
     )
+    repo_context = get_repo_context()
 
     print(
         f"   Found {len(available_files)} files."
@@ -1467,6 +1528,20 @@ def solve_issue(
         raise RuntimeError(
             "No repository files found."
         )
+
+    print("\n   Building repository understanding context before issue analysis...")
+    understanding_prompt = f"""
+You are Isabelle's repository-understanding specialist. Do not propose edits yet.
+Study the factual repository snapshot below and summarize its architecture,
+entry points, test commands, conventions, and likely risk areas.
+Never invent files or behavior. Mark unknowns as unknown.
+
+{repo_context}
+"""
+    repo_understanding = call_llm_with_retry(
+        understanding_prompt,
+        max_tokens=3500,
+    )
 
     # --------------------------------------------------------
     # 4. PLAN
@@ -1489,6 +1564,9 @@ ISSUE BODY:
 
 ACTUAL REPOSITORY FILES:
 {structure}
+
+REPOSITORY UNDERSTANDING:
+{repo_understanding}
 
 Tasks:
 
