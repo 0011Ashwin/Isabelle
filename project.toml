@@ -1,0 +1,7 @@
+project = "Isabelle"
+aurother name = "Ashwin Mehta"
+email = "ashwinmehta1234500@gmail.com"
+github username = "0011Ashwin"
+env = "conda"
+version = "3.14.3"
+system = "Ubntu"
