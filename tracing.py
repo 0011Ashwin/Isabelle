@@ -16,6 +16,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+import requests
 
 try:
     from langsmith import Client as LangSmithClient
@@ -27,6 +28,83 @@ _recent_calls: deque[dict[str, Any]] = deque(maxlen=200)
 _lock = threading.Lock()
 _langsmith_client: Any = None
 _langsmith_warning_logged = False
+
+
+class _LangSmithHttpClient:
+    """Small LangSmith REST client that does not depend on the SDK."""
+
+    def __init__(self, api_url: str, api_key: str) -> None:
+        self.api_url = api_url.rstrip("/")
+        self.headers = {
+            "x-api-key": api_key,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        }
+
+    def create_run(
+        self,
+        *,
+        name: str,
+        run_type: str,
+        inputs: dict[str, Any],
+        serialized: dict[str, Any],
+        project_name: str,
+        extra: dict[str, Any],
+        run_id: str,
+    ) -> Any:
+        now = datetime.now(timezone.utc).isoformat()
+        payload = {
+            "id": run_id,
+            "name": name,
+            "run_type": run_type,
+            "inputs": inputs,
+            "serialized": serialized,
+            "project_name": project_name,
+            "extra": extra,
+            "start_time": now,
+        }
+        response = requests.post(
+            f"{self.api_url}/runs",
+            json=payload,
+            headers=self.headers,
+            timeout=15,
+        )
+        if response.status_code >= 300:
+            raise RuntimeError(
+                f"LangSmith create_run failed ({response.status_code}): "
+                f"{response.text[:300]}"
+            )
+        return {"id": run_id}
+
+    def update_run(
+        self,
+        run_id: str,
+        *,
+        outputs: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "end_time": datetime.now(timezone.utc).isoformat(),
+            "status": "error" if error else "success",
+        }
+        if outputs is not None:
+            payload["outputs"] = outputs
+        if error is not None:
+            payload["error"] = error
+        response = requests.patch(
+            f"{self.api_url}/runs/{run_id}",
+            json=payload,
+            headers=self.headers,
+            timeout=15,
+        )
+        if response.status_code >= 300:
+            raise RuntimeError(
+                f"LangSmith update_run failed ({response.status_code}): "
+                f"{response.text[:300]}"
+            )
+
+    def flush(self) -> None:
+        return None
 
 
 def _env(name: str, default: str = "") -> str:
@@ -54,18 +132,18 @@ def _langsmith() -> Any:
     global _langsmith_client, _langsmith_warning_logged
     if _langsmith_client is not None:
         return _langsmith_client
-    if LangSmithClient is None:
-        if not _langsmith_warning_logged:
-            print("⚠️ LangSmith SDK is not installed; local model traces remain enabled.")
-            _langsmith_warning_logged = True
+    api_key = _env("LANGCHAIN_API_KEY") or _env("LANGSMITH_API_KEY")
+    if not api_key:
         return None
-    if not (_env("LANGCHAIN_API_KEY") or _env("LANGSMITH_API_KEY")):
-        return None
+    api_url = _env("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com")
     try:
-        _langsmith_client = LangSmithClient(
-            api_url=_env("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com"),
-            api_key=_env("LANGCHAIN_API_KEY") or _env("LANGSMITH_API_KEY"),
-        )
+        if LangSmithClient is not None:
+            _langsmith_client = LangSmithClient(
+                api_url=api_url,
+                api_key=api_key,
+            )
+        else:
+            _langsmith_client = _LangSmithHttpClient(api_url, api_key)
     except Exception as exc:
         if not _langsmith_warning_logged:
             print(f"⚠️ LangSmith tracing is unavailable: {exc}")
@@ -105,7 +183,9 @@ def trace_model_call(
     client = _langsmith()
     if client is not None:
         try:
+            run_id = str(uuid.UUID(call_id))
             run = client.create_run(
+                run_id=run_id,
                 name=operation,
                 run_type="llm",
                 inputs=record["request"],
@@ -113,9 +193,14 @@ def trace_model_call(
                 project_name=record["project"],
                 extra={"metadata": {"source": "FreeLLMAPI", "call_id": call_id}},
             )
-            run_id = str(getattr(run, "id", run.get("id") if isinstance(run, dict) else run))
+            returned_id = getattr(run, "id", None)
+            if returned_id is None and isinstance(run, dict):
+                returned_id = run.get("id")
+            if returned_id:
+                run_id = str(returned_id)
         except Exception as exc:
             record["langsmith_error"] = str(exc)
+            run_id = None
 
     try:
         response = request()
@@ -145,6 +230,13 @@ def trace_model_call(
             _write_local(record)
         except OSError as exc:
             print(f"⚠️ Could not persist local model trace: {exc}")
+        if client is not None:
+            flush = getattr(client, "flush", None)
+            if callable(flush):
+                try:
+                    flush()
+                except Exception as exc:
+                    record["langsmith_error"] = str(exc)
 
 
 def recent_calls(limit: int = 50) -> list[dict[str, Any]]:
