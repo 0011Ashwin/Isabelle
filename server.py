@@ -20,6 +20,7 @@ import queue
 import io
 import socket
 import subprocess
+import traceback
 from pathlib import Path
 from datetime import datetime
 from dotenv import load_dotenv
@@ -735,11 +736,21 @@ async def start_solve(req: SolveIssueRequest):
 
         try:
             sys.stdout = log_capture
-            agent.solve_issue(req.repo, req.issue_number, job_id=job_id)
+            outcome = agent.solve_issue(req.repo, req.issue_number, job_id=job_id)
             log_capture.flush()
-            job.status = "completed"
-            job.result = {"message": f"Successfully processed issue #{req.issue_number}"}
-            job.add_log("Workflow completed successfully!", "success")
+            if isinstance(outcome, dict):
+                job.result = outcome
+                if outcome.get("success"):
+                    job.status = "completed"
+                    job.add_log(outcome.get("message", "Workflow completed successfully!"), "success")
+                else:
+                    job.status = "failed"
+                    job.error = outcome.get("error") or outcome.get("message") or "Workflow did not complete"
+                    job.add_log(f"Workflow failed: {job.error}", "error")
+            else:
+                job.status = "completed"
+                job.result = {"message": f"Successfully processed issue #{req.issue_number}"}
+                job.add_log("Workflow completed successfully!", "success")
         except Exception as exc:
             log_capture.flush()
             # A cancelled job reports a clean "cancelled" status rather than a failure.
@@ -752,6 +763,7 @@ async def start_solve(req: SolveIssueRequest):
                 job.status = "failed"
                 job.error = str(exc)
                 job.add_log(f"Error: {str(exc)}", "error")
+                job.add_log(traceback.format_exc(), "error")
         finally:
             sys.stdout = old_stdout
             cancelled_jobs.discard(job_id)
