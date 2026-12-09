@@ -1,5 +1,9 @@
 # React + Vite
 
+The dashboard reads the backend URL from `VITE_API_BASE_URL`. Copy
+`.env.example` to `.env.local` and set the port to match `ISABELLE_PORT`
+before running the development server.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:

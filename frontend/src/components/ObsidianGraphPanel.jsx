@@ -1,36 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 
-const API_BASE = 'http://localhost:8787/api'
-
-// Fallback sample graph demonstrating Google Quad-Color knowledge mapping
-const DEMO_GRAPH = {
-  nodes: [
-    { id: 'Agent-Run-104', label: 'Agent Run #104: Issue #42', type: 'agent_run', color: '#4285F4', path: 'agents/run-104.md' },
-    { id: 'Stage-Planner', label: 'Stage 1: Planner Context Discovery', type: 'stage', color: '#4285F4', path: 'stages/planner-104.md' },
-    { id: 'File-AuthService', label: 'File: src/auth/service.py', type: 'file', color: '#4285F4', path: 'files/auth-service.md' },
-    { id: 'Stage-Coder', label: 'Stage 2: OmniRoute Patch Gen', type: 'stage', color: '#FBBC04', path: 'stages/coder-104.md' },
-    { id: 'Decision-TokenExpiration', label: 'Decision: Add Grace Period', type: 'decision', color: '#FBBC04', path: 'decisions/token-grace.md' },
-    { id: 'Tool-ApplyPatch', label: 'Tool: apply_file_patch()', type: 'tool', color: '#FBBC04', path: 'tools/apply-patch.md' },
-    { id: 'Stage-Tester', label: 'Stage 3: Pytest Suite Run', type: 'stage', color: '#EA4335', path: 'stages/tester-104.md' },
-    { id: 'Error-AssertionFailed', label: 'Error: AssertionError on test_jwt()', type: 'error', color: '#EA4335', path: 'errors/jwt-test-fail.md' },
-    { id: 'Repair-Attempt-1', label: 'Auto-Repair Loop Attempt #1', type: 'repair', color: '#EA4335', path: 'repairs/repair-1.md' },
-    { id: 'Stage-Reviewer', label: 'Stage 4: Git Diff Audit & PR', type: 'stage', color: '#34A853', path: 'stages/reviewer-104.md' },
-    { id: 'PR-43', label: 'PR #43: Fix JWT refresh race condition', type: 'pr', color: '#34A853', path: 'prs/pr-43.md' },
-  ],
-  edges: [
-    { source: 'Agent-Run-104', target: 'Stage-Planner' },
-    { source: 'Stage-Planner', target: 'File-AuthService' },
-    { source: 'Stage-Planner', target: 'Stage-Coder' },
-    { source: 'Stage-Coder', target: 'Decision-TokenExpiration' },
-    { source: 'Stage-Coder', target: 'Tool-ApplyPatch' },
-    { source: 'Stage-Coder', target: 'Stage-Tester' },
-    { source: 'Stage-Tester', target: 'Error-AssertionFailed' },
-    { source: 'Error-AssertionFailed', target: 'Repair-Attempt-1' },
-    { source: 'Repair-Attempt-1', target: 'Stage-Coder' },
-    { source: 'Stage-Tester', target: 'Stage-Reviewer' },
-    { source: 'Stage-Reviewer', target: 'PR-43' },
-  ],
-}
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8787/api'
 
 export default function ObsidianGraphPanel() {
   const [vaultInfo, setVaultInfo] = useState(null)
@@ -59,12 +29,12 @@ export default function ObsidianGraphPanel() {
         setGraphData(gData)
         setUseDemoGraph(false)
       } else {
-        setGraphData(DEMO_GRAPH)
-        setUseDemoGraph(true)
+        setGraphData({ nodes: [], edges: [] })
+        setUseDemoGraph(false)
       }
     } catch {
-      setGraphData(DEMO_GRAPH)
-      setUseDemoGraph(true)
+      setGraphData({ nodes: [], edges: [] })
+      setUseDemoGraph(false)
     } finally {
       setLoading(false)
     }
@@ -214,7 +184,7 @@ export default function ObsidianGraphPanel() {
           <div style={{ background: 'var(--surface)', padding: 12, borderRadius: 8, textAlign: 'center', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Vault Status</div>
             <div style={{ fontSize: 13, fontWeight: 700, color: vaultInfo?.enabled ? 'var(--g-green)' : 'var(--g-yellow)', marginTop: 4 }}>
-              {vaultInfo?.enabled ? '🟢 Active & Synced' : useDemoGraph ? '🔍 Demo Preview' : '⚪ Standby'}
+              {vaultInfo?.enabled ? '🟢 Active & Synced' : '⚪ Standby'}
             </div>
           </div>
 

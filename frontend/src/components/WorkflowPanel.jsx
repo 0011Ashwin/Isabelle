@@ -84,11 +84,15 @@ function analyzeExecutionState(logs, jobStatus) {
   if (jobStatus === 'cancelled') activeStageIndex = -1
 
   // Auto-Repair detection
-  const isRepairing =
-    allText.includes('repair') ||
-    allText.includes('Repair attempt') ||
-    allText.includes('Tests failed! Triggering auto-repair') ||
-    allText.includes('pytest failed')
+  const repairStarted =
+    allText.includes('Automatic repair')
+    || allText.includes('Repair attempt')
+    || allText.includes('Tests failed! Triggering auto-repair')
+  const repairFinished =
+    allText.includes('Tests passed.')
+    || allText.includes('Maximum repair attempts reached.')
+    || allText.includes('AUTONOMOUS WORKFLOW COMPLETE')
+  const isRepairing = jobStatus === 'running' && repairStarted && !repairFinished
 
   const repairMatch = allText.match(/attempt\s*(\d+)\s*\/\s*(\d+)/i) || allText.match(/repair\s*attempt\s*#?(\d+)/i)
   const repairAttempt = repairMatch ? parseInt(repairMatch[1], 10) : (isRepairing ? 1 : 0)
@@ -147,6 +151,9 @@ export default function WorkflowPanel({
 
   // Timer effect
   useEffect(() => {
+    if (isRunning) {
+      setElapsedTime(0)
+    }
     let timer = null
     if (isRunning) {
       const startTime = Date.now() - elapsedTime * 1000
@@ -281,7 +288,7 @@ export default function WorkflowPanel({
             <div>
               <div className="repair-title">Self-Healing Auto-Repair Loop Active</div>
               <div className="repair-subtitle">
-                Pytest execution encountered an assertion failure. Isabelle is analyzing the stack trace and re-prompting Coder stage to fix the regression...
+                The test run reported a failure. Isabelle is analyzing the current failure output and preparing the next repair attempt.
               </div>
             </div>
           </div>

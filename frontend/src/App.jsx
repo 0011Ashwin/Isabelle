@@ -8,7 +8,7 @@ import ObsidianGraphPanel from './components/ObsidianGraphPanel'
 import VectorBackground from './components/VectorBackground'
 import './App.css'
 
-const API_BASE = 'http://localhost:8787/api'
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8787/api'
 
 export default function App() {
   const [user, setUser] = useState(null)
