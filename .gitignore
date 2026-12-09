@@ -160,6 +160,9 @@ venv.bak/
 frontend-2/
 frontend/.env.local
 
+
+# Workspace
+workspaces/
 # Spyder project settings
 .spyderproject
 .spyproject
