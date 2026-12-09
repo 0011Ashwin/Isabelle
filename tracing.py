@@ -185,13 +185,14 @@ def trace_model_call(
         try:
             run_id = str(uuid.UUID(call_id))
             run = client.create_run(
-                run_id=run_id,
+                id=uuid.UUID(run_id),
                 name=operation,
                 run_type="llm",
                 inputs=record["request"],
                 serialized={"name": model, "type": "freellmapi"},
                 project_name=record["project"],
                 extra={"metadata": {"source": "FreeLLMAPI", "call_id": call_id}},
+                start_time=datetime.now(timezone.utc),
             )
             returned_id = getattr(run, "id", None)
             if returned_id is None and isinstance(run, dict):
