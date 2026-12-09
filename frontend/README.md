@@ -1,6 +1,9 @@
 # Autonomous GitHub Coding Agent - Frontend Dashboard
 
-A modern React web application built with Vite that provides an interactive control panel and real-time dashboard for the Autonomous GitHub Coding Agent.
+A modern React application built with Vite that provides an interactive
+dashboard for the Autonomous GitHub Coding Agent. It reads the backend URL
+from `VITE_API_BASE_URL`; copy `.env.example` to `.env.local` and set the URL
+to match the backend's `ISABELLE_PORT`.
 
 ---
 

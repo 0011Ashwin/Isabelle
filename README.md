@@ -1,216 +1,160 @@
-# Autonomous GitHub Coding Agent with Obsidian Second Brain
+# Isabelle - Autonomous GitHub Coding Agent
 
-An autonomous AI coding agent system powered by **OmniRoute** and integrated with an **Obsidian Knowledge Graph** as a Second Brain. The project consists of a Python agent execution engine, a FastAPI backend server with SSE streaming, and a modern React dashboard UI.
+Isabelle is a GitHub issue-to-pull-request coding agent powered by an
+OpenAI-compatible LLM router. It combines a Python agent, FastAPI backend,
+React dashboard, LangSmith tracing, and an Obsidian knowledge graph.
 
----
+## Architecture
 
-## 🧠 Architecture & Second Brain Layer
-
-```
-                    ┌─────────────────────────┐
-                    │   GitHub Coding Agent   │
-                    │      server.py          │
-                    └────────────┬────────────┘
-                                 │
-                                 ▼
-                    ┌─────────────────────────┐
-                    │      Agent Orchestrator │
-                    │                         │
-                    │ Planner                 │
-                    │ ↓                       │
-                    │ Coder                   │
-                    │ ↓                       │
-                    │ Tester                  │
-                    │ ↓                       │
-                    │ Reviewer                │
-                    └────────────┬────────────┘
-                                 │
-                    ┌────────────┼────────────┐
-                    ▼            ▼            ▼
-                 LLM Call      Tool Call    GitHub
-                    │            │            │
-                    └────────────┼────────────┘
-                                 ▼
-                    ┌─────────────────────────┐
-                    │   Second Brain Layer    │
-                    │                         │
-                    │       Obsidian          │
-                    │       Markdown          │
-                    └────────────┬────────────┘
-                                 │
-                                 ▼
-                    ┌─────────────────────────┐
-                    │       Graph View        │
-                    │                         │
-                    │ Agent → Step → Tool     │
-                    │   ↓       ↓             │
-                    │ Model    Decision       │
-                    │   ↓       ↓             │
-                    │ Result ← Error          │
-                    └─────────────────────────┘
+```text
+GitHub issue
+    |
+    v
+Planner -> Coder -> Tester / Auto-repair -> Reviewer -> Pull request
+    |             |                       |
+    +-------------+-----------------------+
+                  |
+        LangSmith + Obsidian
 ```
 
----
+The Planner gathers repository context and proposes a change. The Coder applies
+the generated patch, the Tester runs the repository's detected test command,
+and the Reviewer prepares a pull request when the workflow is configured to do
+so. Failed tests can enter a bounded repair loop.
 
-## ✨ Features
+## Features
 
-- **Autonomous Issue to PR Pipeline**: Fully automated issue resolution flow:
-  1. **Fetch Issue**: Retrieve issue metadata from GitHub via GitHub CLI (`gh`).
-  2. **Workspace Setup**: Clone or update local repository workspace in `./workspaces/`.
-  3. **Planning & Inspection**: OmniRoute analyzes issue requirements and selects relevant repository files.
-  4. **Code Generation**: OmniRoute generates complete file modifications or new files.
-  5. **Test Execution & Auto-Repair Loop**: Automatically detects test commands (`pytest`, `npm test`, custom test scripts) and iterates on fixes up to `MAX_REPAIR_ATTEMPTS` if tests fail.
-  6. **Git Operations**: Automates branch creation (`fix/issue-<num>`), staging, committing, pushing, and GitHub Pull Request creation.
-- **FastAPI REST API & Real-time Logs**: Exposes REST API endpoints and Server-Sent Events (SSE) log streaming for tracking agent workflow progress in real time.
-- **React Web Dashboard**: Modern UI with repository browsing, issue management, agent progress tracking, and configuration controls.
-- **Obsidian Knowledge Graph Integration**: Every run, step, tool call, model invocation, decision, error, and result is formatted into connected Markdown files using Obsidian WikiLinks (`[[Node Name]]`).
-- **Interactive Graph Visualization**: View nodes and edges directly in the Web UI dashboard or open the vault folder in Obsidian for native Graph View exploration.
+- **Issue-to-PR workflow:** fetch an issue, prepare a repository workspace,
+  inspect relevant files, plan and implement a fix, run tests, and prepare a
+  pull request.
+- **FastAPI and SSE:** expose the backend API and stream workflow logs to the
+  dashboard.
+- **React dashboard:** browse repositories and issues, launch or cancel a
+  workflow, manage configuration, and inspect the Obsidian graph.
+- **LLM integration:** use FreeLLMAPI through its OpenAI-compatible `/v1` API.
+- **Tracing:** save model request and response records locally as JSONL and
+  send completed LLM runs to LangSmith when configured.
+- **Obsidian second brain:** store interconnected run, step, model, decision,
+  error, and result notes in Markdown.
+- **Document generation:** create DOCX, PPTX, and PDF exports. Drafting a PPT
+  from an issue is a separate action; it does not modify repository files or
+  run the coding/test pipeline.
 
----
+## Project layout
 
-## 🛠️ Project Structure
-
-```
+```text
 .
-├── agent.py               # Main autonomous agent CLI logic, LLM integration, Git/GH helpers & workflow
-├── server.py              # FastAPI server wrapping agent functions into REST API endpoints & SSE streams
-├── test_omniroute.py      # Test runner verifying OmniRoute integration & agent logic
-├── requirements.txt       # Python dependencies (fastapi, uvicorn, sse-starlette, anthropic, python-dotenv, etc.)
-├── pyproject.toml         # Python project configuration
-├── .env.example           # Example environment configuration template
-├── obsidian_vault/        # Obsidian Second Brain markdown graph output directory
-└── frontend/              # React + Vite web dashboard application
-    ├── src/
-    │   ├── components/    # UI components (ConfigPanel, IssuePanel, Navbar, RepoPanel, WorkflowPanel, etc.)
-    │   ├── App.jsx        # Main React dashboard layout and state management
-    │   └── main.jsx       # Frontend application entry point
-    ├── package.json       # Frontend dependencies and scripts
-    └── vite.config.js     # Vite configuration
+├── agent.py                 # Agent workflow, GitHub and test helpers
+├── server.py                # FastAPI routes and SSE job streaming
+├── obsidian.py              # Obsidian note and graph support
+├── tracing.py               # Local JSONL and LangSmith model tracing
+├── generators/              # Code, document, PDF, and presentation generation
+├── obsidian_vault/           # Generated Markdown knowledge graph
+├── exports/                  # Generated presentation and report files
+└── frontend/                 # React + Vite dashboard
 ```
 
----
+## Prerequisites
 
-## ⚙️ Environment Configuration
+- Python 3.10 or later
+- Node.js 18 or later and npm
+- GitHub CLI (`gh`), authenticated with `gh auth login`
+- FreeLLMAPI or another compatible router, defaulting to
+  `http://127.0.0.1:31415`
 
-Copy `.env.example` to `.env` in the root directory and configure the environment variables:
+## Configuration
 
-| Variable | Default Value | Description |
-| --- | --- | --- |
-| `ANTHROPIC_BASE_URL` | `http://localhost:20128` | API base URL for OmniRoute or Anthropic-compatible LLM endpoint |
-| `ANTHROPIC_API_KEY` | `omniroute-secret-key` | API authorization key for OmniRoute/LLM provider |
-| `ANTHROPIC_MODEL` | `auto/best-free` | Model identifier to use for planning, coding, and repair tasks |
-| `AUTO_PR` | `true` | When `true`, pushes branch and opens Pull Request on GitHub when tests pass |
-| `MAX_REPAIR_ATTEMPTS` | `3` | Maximum automatic code repair attempts if tests fail |
-| `MAX_FILE_SIZE` | `150000` | Maximum file size in bytes to include in context reading |
-| `OBSIDIAN_VAULT_PATH` | `obsidian_vault` | Directory path where Obsidian graph nodes are saved |
-| `OBSIDIAN_ENABLED` | `true` | Enable logging agent steps and outputs to Obsidian markdown notes |
+Copy `.env.example` to `.env` and set values appropriate for your environment.
+Never commit `.env` or paste API keys into issues, prompts, or screenshots.
 
----
+| Variable | Purpose |
+| --- | --- |
+| `Free_LLM_BASE_URL` | OpenAI-compatible API URL, for example `http://127.0.0.1:31415/v1` |
+| `Free_LLM_API_KEY` | Router API key |
+| `Free_LLM_MODEL` | Model or router alias |
+| `AUTO_PR` | Whether a successful workflow should push changes and open a PR |
+| `MAX_REPAIR_ATTEMPTS` | Maximum test-repair attempts |
+| `OBSIDIAN_ENABLED` | Enable Obsidian note generation |
+| `OBSIDIAN_VAULT_PATH` | Vault directory |
+| `LLM_TRACE_ENABLED` | Enable model-call tracing |
+| `LLM_TRACE_DIR` | Local JSONL trace directory |
+| `LANGCHAIN_API_KEY` | Optional LangSmith API key |
+| `LANGCHAIN_ENDPOINT` | LangSmith API endpoint |
+| `LANGSMITH_PROJECT` | LangSmith project name; defaults to `Isabelle` |
 
-## 🚀 Getting Started
+`ANTHROPIC_*` environment variables remain supported as backward-compatible
+aliases for the LLM URL, key, and model.
 
-### Prerequisites
+## Run locally
 
-- **Python**: 3.10+
-- **Node.js**: 18+ and `npm`
-- **GitHub CLI**: `gh` CLI tool installed and authenticated (`gh auth login`)
-- **Git**: Installed and configured locally
-
-### 1. Backend & Agent Setup
-
-Install Python dependencies:
+### Backend
 
 ```bash
 pip install -r requirements.txt
-```
-
-Verify your environment configuration in `.env`, then run the backend server:
-
-```bash
 python server.py
 ```
 
-The FastAPI server will start at `http://0.0.0.0:8787`.
+The backend listens on port `8787` by default. Set `ISABELLE_PORT` to use a
+different port. If Isabelle is already running on the selected port, a second
+launch detects and reuses the existing instance.
 
-Alternatively, you can run the agent CLI directly:
-
-```bash
-python agent.py
-```
-
-### 2. Frontend Setup
-
-In a separate terminal, navigate to the `frontend` directory and install dependencies:
+### Frontend
 
 ```bash
 cd frontend
 npm install
-```
-
-Start the Vite development server:
-
-```bash
 npm run dev
 ```
 
-Open your browser at `http://localhost:5173` to access the interactive dashboard.
+The development dashboard is available at `http://localhost:5173`. Set
+`VITE_API_BASE_URL` when the backend is not at the default
+`http://localhost:8787/api`.
 
----
+## API overview
 
-## 📡 REST API Reference
+The FastAPI server provides:
 
-The backend server (`server.py`) provides the following endpoints:
+| Area | Routes |
+| --- | --- |
+| Health/config | `GET /api/health`, `GET /api/config`, `POST /api/config` |
+| GitHub | `GET /api/github/user`, `GET /api/github/repos`, repository issue listing |
+| Workflow | `POST /api/solve`, job status, cancellation, and SSE log streaming |
+| Code tools | `POST /api/code/generate`, `/api/code/refactor`, `/api/code/synthesize-tests`, `/api/code/review` |
+| Issue tools | `POST /api/github/issues/triage`, `/api/github/issues/draft-pr` |
+| Exports | `POST /api/generate/ppt`, `/api/generate/doc`, `/api/generate/pdf`, `GET /api/exports`, `GET /api/download/{filename}` |
+| Obsidian | `GET /api/obsidian/vault`, `GET /api/obsidian/graph` |
+| LLM traces | `GET /api/llm/traces` |
+| Pull requests | `POST /api/merge` |
 
-### Health & Config
-- `GET /api/health` — Check API server health status.
-- `GET /api/config` — Retrieve current agent configuration settings (`base_url`, `model`, `auto_pr`, `max_repair_attempts`).
-- `POST /api/config` — Update active agent configuration at runtime.
-  - Body: `{ "base_url": "...", "api_key": "...", "model": "...", "auto_pr": true, "max_repair_attempts": 3 }`
+`POST /api/generate/ppt` creates a presentation draft from issue metadata. It
+does not launch `/api/solve`, run repository tests, or create a branch or PR.
 
-### GitHub Integration
-- `GET /api/github/user` — Get authenticated GitHub user details via GitHub CLI.
-- `GET /api/github/repos` — Fetch user accessible repositories.
-- `GET /api/github/repos/{owner}/{repo}/issues` — Fetch open issues for specified repository.
+## Testing and tracing
 
-### Workflow Execution
-- `POST /api/solve` — Trigger autonomous issue solving job for a repository issue.
-  - Body: `{ "repo": "owner/repo", "issue_number": 123 }`
-  - Response: `{ "job_id": "owner/repo#123", "status": "started" }`
-- `GET /api/solve/{job_id}/status` — Retrieve current job status and full execution logs.
-- `GET /api/solve/{job_id}/stream` — Server-Sent Events (SSE) streaming endpoint for live logs.
-
-### Pull Requests
-- `POST /api/merge` — Merge an open Pull Request on GitHub.
-  - Body: `{ "repo": "owner/repo", "pr_number": 45, "merge_method": "merge", "delete_branch": true }`
-
----
-
-## 📁 Obsidian Vault Structure
-
-Notes are dynamically created under `obsidian_vault/`:
-- `00 - Index.md` — Central Hub note for the entire Second Brain graph.
-- `Agents/` — Execution run notes (e.g., `Run_repo_issue_num.md`).
-- `Steps/` — Workflow stage notes (`Step - Planner`, `Step - Coder`, `Step - Tester`, `Step - Reviewer`).
-- `LLM_Calls/` — Model prompt and completion call records.
-- `Tools/` — Tool execution nodes (`Tool - read_file`, `Tool - write_file`, `Tool - run_tests`, `Tool - git`, `Tool - gh_cli`).
-- `Models/` — LLM model nodes (`Model - auto_best-free`).
-- `Decisions/` — Solution approach and implementation strategy nodes.
-- `Errors/` — Test failures and error trace nodes.
-- `Results/` — Final output and stage result nodes.
-- `GitHub/` — Repositories, Issues, and Pull Requests nodes.
-
----
-
-## 🧪 Testing
-
-To run the repository tests:
+Run the focused local tests with:
 
 ```bash
-python test_omniroute.py
+python -m unittest test_tracing.py
 ```
 
-or using `pytest`:
+To check the configured FreeLLMAPI connection, run:
 
 ```bash
-pytest
+python test_free_llmapi.py
 ```
+
+That connection check requires the router to be running and its environment
+variables to be configured.
+
+Model calls are recorded in
+`obsidian_vault/LLM_Calls/model_calls.jsonl`. When LangSmith credentials are
+configured, each completed call is also sent to the configured LangSmith
+project. The dashboard can retrieve recent local records from
+`GET /api/llm/traces`.
+
+## Obsidian vault
+
+Open `obsidian_vault/` in Obsidian Desktop to use its native graph view, or
+select **Second Brain (Obsidian)** in the web dashboard. Isabelle creates notes
+under folders such as `Agents/`, `Steps/`, `LLM_Calls/`, `Tools/`, `Decisions/`,
+`Errors/`, `Results/`, and `GitHub/`.

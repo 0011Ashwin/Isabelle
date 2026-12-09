@@ -1,5 +1,7 @@
 name = "Isabelle"
 developer = "Ashwin Mehta"
 project_info = "Auto coding agent for github that's makes developer work easy and best part creating PR with test-run case"
-python_version = "3.14.3"
+python_version = "conda"
 current_version = "3.14.3-- same as python_version"
+email = "ashwinmehta1234500@gmail.com"
+conda version = 3.14.3

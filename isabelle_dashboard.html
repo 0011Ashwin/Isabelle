@@ -1,0 +1,1738 @@
+<title>Isabelle — Autonomous GitHub Coding Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  /* ==========================================================================
+     DESIGN TOKENS & PALETTE (Google Quad-Color on Precision Slate)/style
+     ========================================================================== */
+  :root {
+    --g-blue: #4285F4;
+    --g-blue-subtle: rgba(66, 133, 244, 0.12);
+    --g-blue-border: rgba(66, 133, 244, 0.35);
+
+    --g-red: #EA4335;
+    --g-red-subtle: rgba(234, 67, 53, 0.12);
+    --g-red-border: rgba(234, 67, 53, 0.35);
+
+    --g-yellow: #FBBC04;
+    --g-yellow-subtle: rgba(251, 188, 4, 0.14);
+    --g-yellow-border: rgba(251, 188, 4, 0.4);
+
+    --g-green: #34A853;
+    --g-green-subtle: rgba(52, 168, 83, 0.12);
+    --g-green-border: rgba(52, 168, 83, 0.35);
+
+    /* Dark Theme Default */
+    --bg-base: #0B0E14;
+    --bg-surface: #12161F;
+    --bg-surface-elev: #1A202C;
+    --bg-surface-hover: #222A3A;
+    --border-subtle: #242C3C;
+    --border-strong: #364156;
+
+    --text-primary: #F0F4F8;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --text-inverse: #0B0E14;
+
+    --code-bg: #0E121A;
+    --code-text: #E2E8F0;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,0.4);
+    --shadow-md: 0 4px 14px rgba(0,0,0,0.5);
+    --shadow-lg: 0 16px 40px rgba(0,0,0,0.7);
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-full: 9999px;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --bg-base: #F8F9FD;
+      --bg-surface: #FFFFFF;
+      --bg-surface-elev: #F1F3F8;
+      --bg-surface-hover: #E9ECEF;
+      --border-subtle: #E2E6EF;
+      --border-strong: #CBD2E0;
+
+      --text-primary: #1F2328;
+      --text-secondary: #59636E;
+      --text-muted: #8C95A0;
+      --text-inverse: #FFFFFF;
+
+      --code-bg: #1A1E24;
+      --code-text: #E6EDF3;
+      --shadow-sm: 0 1px 3px rgba(0,0,0,0.06);
+      --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
+      --shadow-lg: 0 12px 32px rgba(0,0,0,0.12);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding-inline: 16px;
+    padding-block: 16px;
+    min-height: 100vh;
+  }
+
+  .mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Vector Geometric Mesh Background */
+  .vector-bg {
+    position: fixed;
+    top: 0; left: 0; width: 100vw; height: 100vh;
+    pointer-events: none;
+    z-index: -1;
+    overflow: hidden;
+  }
+  .vector-circle {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(80px);
+    opacity: 0.12;
+    transition: transform 10s ease-in-out;
+  }
+  .v-blue { width: 450px; height: 450px; background: var(--g-blue); top: -100px; left: -100px; }
+  .v-yellow { width: 380px; height: 380px; background: var(--g-yellow); bottom: -80px; left: 30%; }
+  .v-green { width: 420px; height: 420px; background: var(--g-green); top: 10%; right: -120px; }
+  .v-red { width: 350px; height: 350px; background: var(--g-red); bottom: 10%; right: 10%; }
+
+  /* App Header */
+  .top-header {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 16px;
+  }
+
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .google-dots {
+    display: flex;
+    gap: 4px;
+  }
+  .g-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+  .dot-blue { background-color: var(--g-blue); box-shadow: 0 0 8px rgba(66, 133, 244, 0.6); }
+  .dot-red { background-color: var(--g-red); box-shadow: 0 0 8px rgba(234, 67, 53, 0.6); }
+  .dot-yellow { background-color: var(--g-yellow); box-shadow: 0 0 8px rgba(251, 188, 4, 0.6); }
+  .dot-green { background-color: var(--g-green); box-shadow: 0 0 8px rgba(52, 168, 83, 0.6); }
+
+  .brand-title {
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .badge-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: var(--g-blue-subtle);
+    color: var(--g-blue);
+    border: 1px solid var(--g-blue-border);
+  }
+
+  /* Top Navigation Tabs */
+  .main-nav-tabs {
+    display: flex;
+    gap: 8px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 6px;
+    margin-bottom: 16px;
+  }
+
+  .nav-tab-btn {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: var(--radius-md);
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .nav-tab-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-surface-hover);
+  }
+
+  .nav-tab-btn.active {
+    background: var(--bg-surface-elev);
+    color: var(--g-blue);
+    border: 1px solid var(--g-blue-border);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* Progressive Wizard Stepper Bar */
+  .wizard-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 10px 18px;
+    margin-bottom: 20px;
+    box-shadow: var(--shadow-sm);
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .wizard-breadcrumbs {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .wizard-crumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: 1px solid transparent;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .wizard-crumb:hover:not(.disabled) {
+    background: var(--bg-surface-hover);
+    color: var(--text-primary);
+  }
+
+  .wizard-crumb.active {
+    background: var(--g-blue-subtle);
+    color: var(--g-blue);
+    border-color: var(--g-blue-border);
+    font-weight: 700;
+  }
+
+  .wizard-separator {
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  /* Card Base */
+  .card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px;
+    font-size: 12.5px;
+    font-weight: 600;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface-elev);
+    color: var(--text-primary);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--bg-surface-hover);
+    border-color: var(--g-blue);
+    transform: translateY(-1px);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-sm {
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+  .btn-primary {
+    background: var(--g-blue);
+    color: #FFFFFF;
+    border-color: var(--g-blue);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: #3367D6;
+    border-color: #3367D6;
+  }
+  .btn-secondary {
+    background: var(--bg-surface);
+  }
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+  }
+  .btn-danger-sim {
+    background: var(--g-red-subtle);
+    color: var(--g-red);
+    border-color: var(--g-red-border);
+  }
+  .btn-danger-sim:hover:not(:disabled) {
+    background: var(--g-red);
+    color: #FFF;
+  }
+
+  /* Input */
+  .input {
+    background: var(--bg-surface-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 8px 12px;
+    font-size: 13px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .input:focus {
+    border-color: var(--g-blue);
+  }
+
+  /* Step 1: Repositories Grid */
+  .repo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .repo-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .repo-card:hover {
+    border-color: var(--g-blue);
+    background: var(--bg-surface-elev);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+
+  .repo-card.selected {
+    border-color: var(--g-blue);
+    box-shadow: 0 0 20px rgba(66, 133, 244, 0.25);
+  }
+
+  .repo-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .repo-card-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .repo-card-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 14px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .repo-card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 10px;
+  }
+
+  .repo-card-action {
+    color: var(--g-blue);
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .badge-public {
+    background: var(--g-green-subtle);
+    color: var(--g-green);
+    border: 1px solid var(--g-green-border);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--radius-full);
+  }
+
+  .badge-private {
+    background: var(--g-yellow-subtle);
+    color: var(--g-yellow);
+    border: 1px solid var(--g-yellow-border);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: var(--radius-full);
+  }
+
+  /* Step 2: Issues Wizard Layout */
+  .issues-wizard-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 860px) {
+    .issues-wizard-layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .issue-card-rich {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface-elev);
+    border: 1px solid var(--border-subtle);
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .issue-card-rich:hover {
+    border-color: var(--g-blue);
+    background: var(--bg-surface-hover);
+  }
+
+  .issue-card-rich.selected {
+    border-color: var(--g-blue);
+    background: var(--g-blue-subtle);
+    box-shadow: 0 0 12px rgba(66, 133, 244, 0.15);
+  }
+
+  .issue-preview-pane {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .issue-body-rendered {
+    background: var(--bg-surface-elev);
+    padding: 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.6;
+    margin-top: 10px;
+    max-height: 260px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+
+  .label-tag {
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text-secondary);
+  }
+
+  /* Step 3: Execution Stages */
+  .stepper-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 14px 18px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    margin-bottom: 20px;
+  }
+
+  .stepper-node {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+  }
+
+  .stepper-circle {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--bg-surface-elev);
+    border: 2px solid var(--border-strong);
+    color: var(--text-muted);
+    transition: all 0.3s ease;
+  }
+
+  .stepper-node.active .stepper-circle {
+    box-shadow: 0 0 14px rgba(66, 133, 244, 0.5);
+    animation: pulse 2s infinite;
+  }
+  .stepper-node.stage-planner.active .stepper-circle { border-color: var(--g-blue); color: var(--g-blue); background: var(--g-blue-subtle); }
+  .stepper-node.stage-coder.active .stepper-circle { border-color: var(--g-yellow); color: var(--g-yellow); background: var(--g-yellow-subtle); }
+  .stepper-node.stage-tester.active .stepper-circle { border-color: var(--g-red); color: var(--g-red); background: var(--g-red-subtle); }
+  .stepper-node.stage-reviewer.active .stepper-circle { border-color: var(--g-green); color: var(--g-green); background: var(--g-green-subtle); }
+
+  .stepper-node.done .stepper-circle {
+    border-color: var(--g-green);
+    background: var(--g-green);
+    color: #FFF;
+  }
+
+  .stepper-arrow {
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  /* Progressive Stage Disclosure Cards */
+  .disclosure-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .stage-disclosure-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 16px 20px;
+    transition: all 0.25s ease;
+  }
+
+  .stage-disclosure-card.active {
+    border-color: var(--g-blue);
+    box-shadow: 0 0 20px rgba(66, 133, 244, 0.15);
+  }
+  .stage-disclosure-card.stage-2.active { border-color: var(--g-yellow); }
+  .stage-disclosure-card.stage-3.active { border-color: var(--g-red); }
+  .stage-disclosure-card.stage-4.active { border-color: var(--g-green); }
+
+  .stage-disclosure-card.done {
+    border-color: rgba(52, 168, 83, 0.4);
+    background: linear-gradient(135deg, var(--bg-surface), rgba(52, 168, 83, 0.03));
+  }
+
+  .stage-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .stage-card-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .stage-deliverables {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+
+  .deliverable-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .check-icon {
+    color: var(--g-green);
+    font-weight: 800;
+  }
+
+  /* Self Healing Banner */
+  .repair-alert {
+    background: var(--g-red-subtle);
+    border: 1px solid var(--g-red-border);
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--g-red);
+    font-size: 13px;
+    margin-bottom: 16px;
+  }
+
+  /* Terminal & Diff Area */
+  .terminal-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    height: 280px;
+    overflow-y: auto;
+    color: var(--code-text);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .log-line {
+    display: flex;
+    gap: 10px;
+    line-height: 1.4;
+  }
+  .log-ts { color: #64748B; font-size: 11px; }
+  .log-info { color: #94A3B8; }
+  .log-action { color: #8AB4F8; font-weight: 600; }
+  .log-success { color: #81C995; font-weight: 600; }
+  .log-error { color: #F28B82; font-weight: 600; }
+  .log-dim { color: #64748B; }
+
+  /* Tab Viewers */
+  .work-tabs-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .work-tab-btn {
+    padding: 6px 14px;
+    font-size: 12px;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .work-tab-btn.active {
+    background: var(--bg-surface-elev);
+    border-color: var(--g-blue);
+    color: var(--g-blue);
+    font-weight: 700;
+  }
+
+  /* Obsidian Graph Tab */
+  .graph-canvas-container {
+    position: relative;
+    width: 100%;
+    height: 480px;
+    background: var(--code-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  .graph-overlay-stats {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: rgba(18, 22, 31, 0.85);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    color: #E2E8F0;
+    pointer-events: none;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.06); }
+  }
+
+  .fade-in {
+    animation: fadeIn 0.3s ease-in-out;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+</style>
+
+<!-- Vector Background -->
+<div class="vector-bg">
+  <div class="vector-circle v-blue"></div>
+  <div class="vector-circle v-yellow"></div>
+  <div class="vector-circle v-green"></div>
+  <div class="vector-circle v-red"></div>
+</div>
+
+<!-- App Header -->
+<header class="top-header">
+  <div class="brand-group">
+    <div class="google-dots">
+      <div class="g-dot dot-blue"></div>
+      <div class="g-dot dot-red"></div>
+      <div class="g-dot dot-yellow"></div>
+      <div class="g-dot dot-green"></div>
+    </div>
+    <div class="brand-title">
+      Isabelle
+      <span class="badge-tag">v2.4 OmniRoute</span>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary);">
+      <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--g-green); box-shadow: 0 0 8px rgba(52, 168, 83, 0.6);"></span>
+      <span>OmniRoute Agent Active</span>
+    </div>
+  </div>
+</header>
+
+<!-- Navigation Tabs -->
+<div class="main-nav-tabs">
+  <button class="nav-tab-btn active" id="tabNavWorkflow" onclick="switchNavTab('workflow')">
+    ⚡ Autonomous Workflow
+  </button>
+  <button class="nav-tab-btn" id="tabNavGraph" onclick="switchNavTab('graph')">
+    🧠 Second Brain (Obsidian)
+  </button>
+  <button class="nav-tab-btn" id="tabNavConfig" onclick="switchNavTab('config')">
+    ⚙️ Configuration
+  </button>
+</div>
+
+<!-- TAB 1: AUTONOMOUS WORKFLOW WIZARD -->
+<div id="viewWorkflow" class="fade-in">
+
+  <!-- Progressive Wizard Navigation Bar -->
+  <div class="wizard-bar">
+    <div class="wizard-breadcrumbs">
+      <div class="wizard-crumb active" id="crumbRepos" onclick="goToStep('repos')">
+        <span>📂</span>
+        <span>1. Select Repository</span>
+      </div>
+
+      <span class="wizard-separator">›</span>
+
+      <div class="wizard-crumb disabled" id="crumbIssues" onclick="goToStep('issues')">
+        <span>🎯</span>
+        <span>2. Select Issue</span>
+        <span id="crumbRepoName" style="font-size: 11px; color: var(--g-blue); font-weight: 700;"></span>
+      </div>
+
+      <span class="wizard-separator">›</span>
+
+      <div class="wizard-crumb disabled" id="crumbExecution" onclick="goToStep('execution')">
+        <span>🚀</span>
+        <span>3. Execution & PR</span>
+        <span id="crumbIssueNum" style="font-size: 11px; color: var(--g-green); font-weight: 700;"></span>
+      </div>
+    </div>
+
+    <div id="resetSelectionBtn" style="display: none;">
+      <button class="btn btn-ghost btn-sm" onclick="resetToRepos()">
+        🔄 Reset Selection
+      </button>
+    </div>
+  </div>
+
+  <!-- STEP 1: REPOSITORIES VIEW -->
+  <div id="stepViewRepos" class="fade-in">
+    <!-- Header Banner -->
+    <div class="card" style="background: linear-gradient(135deg, rgba(66, 133, 244, 0.07), rgba(52, 168, 83, 0.05)); margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+        <div>
+          <h2 style="font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+            <span>📂</span>
+            <span>Select a GitHub Repository</span>
+          </h2>
+          <p style="color: var(--text-muted); font-size: 13px; margin-top: 4px;">
+            Choose a repository to discover issues and launch the autonomous multi-stage coding agent.
+          </p>
+        </div>
+      </div>
+
+      <!-- Stats Grid -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 16px;">
+        <div style="background: var(--bg-surface); padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle); text-align: center;">
+          <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Total Repos</div>
+          <div style="font-size: 18px; font-weight: 800; color: var(--g-blue); margin-top: 2px;" id="statTotalRepos">4</div>
+        </div>
+        <div style="background: var(--bg-surface); padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle); text-align: center;">
+          <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Public</div>
+          <div style="font-size: 18px; font-weight: 800; color: var(--g-green); margin-top: 2px;">3</div>
+        </div>
+        <div style="background: var(--bg-surface); padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle); text-align: center;">
+          <div style="font-size: 11px; color: var(--text-muted); font-weight: 600;">Private</div>
+          <div style="font-size: 18px; font-weight: 800; color: var(--g-yellow); margin-top: 2px;">1</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <div class="card" style="padding: 12px 18px; margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
+        <input
+          class="input"
+          type="text"
+          id="repoSearchInput"
+          placeholder="Search repositories by name or description..."
+          style="flex: 1; min-width: 240px;"
+          oninput="filterRepos()"
+        />
+        <div style="display: flex; gap: 6px;">
+          <button class="btn btn-sm btn-primary" id="filterRepoAll" onclick="setRepoFilter('all')">All (4)</button>
+          <button class="btn btn-sm btn-ghost" id="filterRepoPub" onclick="setRepoFilter('public')">🌐 Public (3)</button>
+          <button class="btn btn-sm btn-ghost" id="filterRepoPriv" onclick="setRepoFilter('private')">🔒 Private (1)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Repository Cards Grid -->
+    <div class="repo-grid" id="repoGridContainer">
+      <!-- Repos rendered dynamically -->
+    </div>
+  </div>
+
+  <!-- STEP 2: ISSUES VIEW -->
+  <div id="stepViewIssues" class="fade-in" style="display: none;">
+    <!-- Selected Repo Header -->
+    <div class="card" style="background: linear-gradient(135deg, rgba(66, 133, 244, 0.08), rgba(251, 188, 4, 0.05)); margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <button class="btn btn-secondary btn-sm" onclick="goToStep('repos')">← Repos</button>
+          <h2 style="font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+            <span>📁</span>
+            <span id="activeRepoTitle">ashwin/github-coding-agent</span>
+          </h2>
+          <span class="badge-public" id="activeRepoVisibility">🌐 Public</span>
+        </div>
+        <div style="padding: 4px 12px; background: var(--bg-surface); border-radius: 20px; border: 1px solid var(--border-subtle); font-size: 12px; font-weight: 600;">
+          <span style="color: var(--g-blue);" id="issueCountBadge">3</span> Open Issues
+        </div>
+      </div>
+    </div>
+
+    <!-- Split View: List on Left, Preview on Right -->
+    <div class="issues-wizard-layout">
+      <!-- Left Column: Issues List -->
+      <div class="card" style="display: flex; flex-direction: column; gap: 10px; max-height: 580px;">
+        <div class="card-title" style="font-size: 14px;">
+          <span>🎯</span>
+          <span>Open Issues</span>
+        </div>
+        <div style="overflow-y: auto; flex: 1; padding-right: 4px;" id="issueListContainer">
+          <!-- Issue cards rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- Right Column: Issue Details & Launch Action -->
+      <div class="issue-preview-pane" id="issuePreviewPane">
+        <div id="issuePreviewContent">
+          <!-- Injected dynamically -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 3: PROGRESSIVE 4-STAGE EXECUTION VIEW -->
+  <div id="stepViewExecution" class="fade-in" style="display: none;">
+    <!-- 4-Stage Stepper Header -->
+    <div class="stepper-header">
+      <div class="stepper-node stage-planner" id="stepNode1">
+        <div class="stepper-circle" id="circle1">1</div>
+        <div>
+          <div style="font-size: 12.5px; font-weight: 700; color: var(--g-blue);">Planner</div>
+          <div style="font-size: 10.5px; color: var(--text-muted);">Inspection & Target Scope</div>
+        </div>
+      </div>
+
+      <span class="stepper-arrow">→</span>
+
+      <div class="stepper-node stage-coder" id="stepNode2">
+        <div class="stepper-circle" id="circle2">2</div>
+        <div>
+          <div style="font-size: 12.5px; font-weight: 700; color: #D9A400;">Coder</div>
+          <div style="font-size: 10.5px; color: var(--text-muted);">OmniRoute Patch Assembly</div>
+        </div>
+      </div>
+
+      <span class="stepper-arrow">→</span>
+
+      <div class="stepper-node stage-tester" id="stepNode3">
+        <div class="stepper-circle" id="circle3">3</div>
+        <div>
+          <div style="font-size: 12.5px; font-weight: 700; color: var(--g-red);">Tester</div>
+          <div style="font-size: 10.5px; color: var(--text-muted);">Pytest & Auto-Repair</div>
+        </div>
+      </div>
+
+      <span class="stepper-arrow">→</span>
+
+      <div class="stepper-node stage-reviewer" id="stepNode4">
+        <div class="stepper-circle" id="circle4">4</div>
+        <div>
+          <div style="font-size: 12.5px; font-weight: 700; color: var(--g-green);">Reviewer & PR</div>
+          <div style="font-size: 10.5px; color: var(--text-muted);">Git Commit & Pull Request</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Task Status Bar -->
+    <div class="card" style="padding: 12px 18px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <button class="btn btn-secondary btn-sm" onclick="goToStep('issues')">← Back to Issues</button>
+        <span style="font-weight: 700; font-size: 13.5px;" id="executionActiveHeader">Issue #142: Fix race condition in session state manager</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <button class="btn btn-danger-sim btn-sm" id="btnSimFail" onclick="toggleSimFail()">
+          ⚡ Inject Test Failure (Demo Repair)
+        </button>
+        <button class="btn btn-primary" id="btnStartPipeline" onclick="runPipeline()">
+          ▶ Start Pipeline
+        </button>
+      </div>
+    </div>
+
+    <!-- Self-Healing Alert (Hidden unless triggered) -->
+    <div class="repair-alert" id="repairAlert" style="display: none;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span>🔄</span>
+        <span><strong>Auto-Repair Loop Active:</strong> Test failure captured. Prompting OmniRoute Coder with traceback (Attempt <span id="repairAttemptCount">1</span>/3)...</span>
+      </div>
+      <span class="mono" style="font-size: 11px;">Iterative Self-Healing</span>
+    </div>
+
+    <!-- Progressive Stage Disclosure Cards -->
+    <div class="disclosure-grid">
+      <!-- Card 1: Planner -->
+      <div class="stage-disclosure-card" id="cardStage1">
+        <div class="stage-card-header">
+          <div class="stage-card-title">
+            <span style="color: var(--g-blue);">🔍 Stage 1: Autonomous Repository Planner</span>
+          </div>
+          <span class="badge-tag" id="statusBadge1">Pending</span>
+        </div>
+        <div class="stage-deliverables" id="deliverables1">
+          <div class="deliverable-item"><span class="check-icon" id="chk1">○</span> GitHub Issue Body & Comment Context Ingestion</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk2">○</span> AST Codebase Exploration & Target File Identification</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk3">○</span> Targeted Solution Architecture Specification</div>
+        </div>
+      </div>
+
+      <!-- Card 2: Coder -->
+      <div class="stage-disclosure-card stage-2" id="cardStage2">
+        <div class="stage-card-header">
+          <div class="stage-card-title">
+            <span style="color: #D9A400;">⚡ Stage 2: OmniRoute Patch Coder</span>
+          </div>
+          <span class="badge-tag" id="statusBadge2" style="background: var(--g-yellow-subtle); color: #B08800; border-color: var(--g-yellow-border);">Pending</span>
+        </div>
+        <div class="stage-deliverables" id="deliverables2">
+          <div class="deliverable-item"><span class="check-icon" id="chk4">○</span> File Extraction with &lt;&lt;&lt;FILE_START&gt;&gt;&gt; Markers</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk5">○</span> Atomic Workspace Safe File Writing (Zero Path Traversal)</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk6">○</span> Code Diff Verification (+14 lines, -4 lines)</div>
+        </div>
+      </div>
+
+      <!-- Card 3: Tester -->
+      <div class="stage-disclosure-card stage-3" id="cardStage3">
+        <div class="stage-card-header">
+          <div class="stage-card-title">
+            <span style="color: var(--g-red);">🧪 Stage 3: Automated Pytest & Self-Healing Loop</span>
+          </div>
+          <span class="badge-tag" id="statusBadge3" style="background: var(--g-red-subtle); color: var(--g-red); border-color: var(--g-red-border);">Pending</span>
+        </div>
+        <div class="stage-deliverables" id="deliverables3">
+          <div class="deliverable-item"><span class="check-icon" id="chk7">○</span> Test Suite Auto-Discovery (pytest tests/)</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk8">○</span> Test Execution & Traceback Capture</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk9">○</span> Self-Repair Feedback Loop Verification</div>
+        </div>
+      </div>
+
+      <!-- Card 4: Reviewer & PR -->
+      <div class="stage-disclosure-card stage-4" id="cardStage4">
+        <div class="stage-card-header">
+          <div class="stage-card-title">
+            <span style="color: var(--g-green);">🚀 Stage 4: Code Reviewer & Autonomous GitHub PR</span>
+          </div>
+          <span class="badge-tag" id="statusBadge4" style="background: var(--g-green-subtle); color: var(--g-green); border-color: var(--g-green-border);">Pending</span>
+        </div>
+        <div class="stage-deliverables" id="deliverables4">
+          <div class="deliverable-item"><span class="check-icon" id="chk10">○</span> Clean Git Diff Audit & Staging</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk11">○</span> GitHub Pull Request Generation with PR Link</div>
+          <div class="deliverable-item"><span class="check-icon" id="chk12">○</span> Obsidian Second Brain Vault Note Indexing</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Terminal Stream & Diff Workspace -->
+    <div class="card">
+      <div class="work-tabs-bar">
+        <button class="work-tab-btn active" id="tabBtnTerm" onclick="switchWorkTab('term')">💻 Live Terminal Stream</button>
+        <button class="work-tab-btn" id="tabBtnDiff" onclick="switchWorkTab('diff')">📝 Code Diff Inspector</button>
+        <button class="work-tab-btn" id="tabBtnPlan" onclick="switchWorkTab('plan')">🧠 Plan & Approach</button>
+      </div>
+
+      <div id="workViewTerm">
+        <div class="terminal-box" id="terminalOutput">
+          <div class="log-line">
+            <span class="log-ts">[00:00.0]</span>
+            <span class="log-dim">Initialized Isabelle autonomous agent kernel. Standby for run prompt...</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="workViewDiff" style="display: none;">
+        <div class="terminal-box">
+          <div style="color: var(--g-blue); font-weight: 700; margin-bottom: 8px;">server.py (+14 lines, -4 lines)</div>
+          <div class="mono" style="font-size: 11.5px; line-height: 1.5;">
+            <div style="color: #8C95A0;">@@ -232,8 +232,18 @@ async def solve_issue_endpoint()</div>
+            <div style="color: #F28B82;">- sys.stdout = capture</div>
+            <div style="color: #F28B82;">- agent.solve_issue(repo, issue_number)</div>
+            <div style="color: #81C995;">+ # Isolate context logger per execution job session</div>
+            <div style="color: #81C995;">+ session_logger = JobLogger(job_id=job.id, queue=job.log_queue)</div>
+            <div style="color: #81C995;">+ with session_logger.activate():</div>
+            <div style="color: #81C995;">+     agent_session = AgentSession(repo=repo, workspace=workspace)</div>
+            <div style="color: #81C995;">+     await agent_session.solve_issue_async(issue_number)</div>
+            <div style="color: #8C95A0;">      return {"status": "started", "job_id": job.id}</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="workViewPlan" style="display: none;">
+        <div class="terminal-box">
+          <div style="color: var(--g-blue); font-weight: 700; margin-bottom: 6px;">Proposed Solution Architecture:</div>
+          <p style="color: var(--text-secondary); line-height: 1.6; margin-bottom: 12px;">
+            Inspect <code>server.py</code> and refactor global <code>sys.stdout</code> and <code>REPO_PATH</code> mutations into a thread-safe <code>AgentSession</code> context manager.
+          </p>
+          <div style="color: var(--text-primary); font-weight: 600; margin-bottom: 4px;">Target Files in Scope:</div>
+          <div style="display: flex; gap: 8px;">
+            <span class="label-tag">server.py</span>
+            <span class="label-tag">agent.py</span>
+            <span class="label-tag">tests/test_concurrency.py</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- TAB 2: SECOND BRAIN (OBSIDIAN GRAPH) -->
+<div id="viewGraph" class="fade-in" style="display: none;">
+  <div class="card" style="margin-bottom: 16px; background: linear-gradient(135deg, rgba(251, 188, 4, 0.08), rgba(66, 133, 244, 0.05));">
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h2 style="font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+          <span>🧠</span>
+          <span>Obsidian Second Brain Knowledge Graph</span>
+        </h2>
+        <p style="color: var(--text-muted); font-size: 13px; margin-top: 4px;">
+          Live indexing of every run, decision, tool invocation, error traceback, and PR into interconnected Markdown notes with [[WikiLinks]].
+        </p>
+      </div>
+      <span class="badge-tag" style="background: var(--g-yellow-subtle); color: #B08800; border-color: var(--g-yellow-border);">Vault Synced</span>
+    </div>
+  </div>
+
+  <div class="graph-canvas-container">
+    <canvas id="obsidianCanvas"></canvas>
+    <div class="graph-overlay-stats" id="graphStatsText">Nodes: 8 | Edges: 9</div>
+  </div>
+</div>
+
+<!-- TAB 3: CONFIGURATION -->
+<div id="viewConfig" class="fade-in" style="display: none; max-width: 720px; margin: 0 auto;">
+  <div class="card">
+    <div class="card-title">
+      <span>⚙️</span>
+      <span>Agent & OmniRoute Configuration</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 16px; margin-top: 16px;">
+      <div>
+        <label style="font-size: 12px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">LLM Provider & Model</label>
+        <select class="input" style="width: 100%; margin-top: 6px;">
+          <option>auto/claude-opus (Recommended - Claude Opus 5.5)</option>
+          <option>auto/claude-sonnet (Claude Sonnet 5)</option>
+          <option>openai/gpt-5-turbo</option>
+        </select>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
+        <div>
+          <div style="font-weight: 700; font-size: 13px;">Autonomous Pull Request Creation</div>
+          <div style="color: var(--text-muted); font-size: 11.5px;">Create git branch, commit patch, and open PR via GitHub CLI</div>
+        </div>
+        <input type="checkbox" checked style="width: 18px; height: 18px; accent-color: var(--g-blue);" />
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle);">
+        <div>
+          <div style="font-weight: 700; font-size: 13px;">Max Self-Healing Repair Attempts</div>
+          <div style="color: var(--text-muted); font-size: 11.5px;">Iterations to retry code repair if pytest suite fails</div>
+        </div>
+        <input class="input" type="number" value="3" style="width: 70px; text-align: center;" />
+      </div>
+
+      <div>
+        <label style="font-size: 12px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">Obsidian Second Brain Vault Path</label>
+        <input class="input" type="text" value="D:/Side-kick/Github-coding-agent/obsidian_vault" style="width: 100%; margin-top: 6px;" />
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-top: 10px;">
+        <button class="btn btn-primary" onclick="alert('Configuration saved successfully!')">Save Settings</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  /* ==========================================================================
+     ISABELLE INTERACTIVE ENGINE & PROGRESSIVE WIZARD SCRIPT
+     ========================================================================== */
+
+  // Sample Mock Data
+  const REPOS = [
+    {
+      nameWithOwner: 'ashwin/github-coding-agent',
+      description: 'Autonomous multi-stage GitHub coding agent with OmniRoute and Obsidian Second Brain.',
+      isPrivate: false,
+      issues: [
+        {
+          number: 142,
+          title: 'Fix race condition in session state manager',
+          author: 'ashwinmehta',
+          created_at: '2026-09-28T08:30:00Z',
+          labels: ['bug', 'concurrency'],
+          body: 'When multiple agent jobs are launched in parallel, global sys.stdout interception leaks logs between sessions. Need to isolate logger per session.'
+        },
+        {
+          number: 143,
+          title: 'Add auto-retry backoff in OmniRoute client proxy',
+          author: 'dev-lead',
+          created_at: '2026-09-27T14:15:00Z',
+          labels: ['enhancement', 'resilience'],
+          body: 'Implement exponential backoff when upstream LLM API returns 429 rate limit errors.'
+        },
+        {
+          number: 144,
+          title: 'Optimize Obsidian graph WikiLink extraction parsing',
+          author: 'knowledge-architect',
+          created_at: '2026-09-26T11:00:00Z',
+          labels: ['performance'],
+          body: 'Speed up regex parsing across large vaults containing >500 notes during graph indexing.'
+        }
+      ]
+    },
+    {
+      nameWithOwner: 'ashwin/omniroute-proxy',
+      description: 'Ultra low latency intelligent routing proxy for Claude 5 and Haiku models.',
+      isPrivate: false,
+      issues: [
+        {
+          number: 28,
+          title: 'Add support for streaming SSE fallback endpoints',
+          author: 'ashwinmehta',
+          created_at: '2026-09-25T10:00:00Z',
+          labels: ['feature'],
+          body: 'Provide seamless fallback when primary streaming endpoint drops connection.'
+        }
+      ]
+    },
+    {
+      nameWithOwner: 'ashwin/obsidian-knowledge-graph',
+      description: 'Visual bidirectional WikiLink renderer and second brain knowledge bridge.',
+      isPrivate: true,
+      issues: [
+        {
+          number: 12,
+          title: 'Canvas node dragging physics smoothing',
+          author: 'ashwinmehta',
+          created_at: '2026-09-24T16:20:00Z',
+          labels: ['ui', 'canvas'],
+          body: 'Add damping momentum to force-directed graph node dragging.'
+        }
+      ]
+    },
+    {
+      nameWithOwner: 'ashwin/smart-linter-ast',
+      description: 'AST-based Python and TypeScript security linter and defect analyzer.',
+      isPrivate: false,
+      issues: []
+    }
+  ];
+
+  let selectedRepo = null;
+  let selectedIssue = null;
+  let repoFilter = 'all';
+  let isRunning = false;
+  let forceFailTest = false;
+
+  // Initialize
+  window.addEventListener('DOMContentLoaded', () => {
+    renderRepos();
+    initGraph();
+  });
+
+  // Top Nav Tab Switcher
+  function switchNavTab(tab) {
+    document.getElementById('viewWorkflow').style.display = tab === 'workflow' ? 'block' : 'none';
+    document.getElementById('viewGraph').style.display = tab === 'graph' ? 'block' : 'none';
+    document.getElementById('viewConfig').style.display = tab === 'config' ? 'block' : 'none';
+
+    document.getElementById('tabNavWorkflow').className = `nav-tab-btn ${tab === 'workflow' ? 'active' : ''}`;
+    document.getElementById('tabNavGraph').className = `nav-tab-btn ${tab === 'graph' ? 'active' : ''}`;
+    document.getElementById('tabNavConfig').className = `nav-tab-btn ${tab === 'config' ? 'active' : ''}`;
+
+    if (tab === 'graph') {
+      setTimeout(resizeGraphCanvas, 50);
+    }
+  }
+
+  // Wizard Step Navigation
+  function goToStep(step) {
+    if (step === 'issues' && !selectedRepo) return;
+    if (step === 'execution' && !selectedIssue) return;
+
+    document.getElementById('stepViewRepos').style.display = step === 'repos' ? 'block' : 'none';
+    document.getElementById('stepViewIssues').style.display = step === 'issues' ? 'block' : 'none';
+    document.getElementById('stepViewExecution').style.display = step === 'execution' ? 'block' : 'none';
+
+    // Update Crumbs
+    const crumbRepos = document.getElementById('crumbRepos');
+    const crumbIssues = document.getElementById('crumbIssues');
+    const crumbExec = document.getElementById('crumbExecution');
+
+    crumbRepos.className = `wizard-crumb ${step === 'repos' ? 'active' : ''}`;
+    crumbIssues.className = `wizard-crumb ${step === 'issues' ? 'active' : ''} ${!selectedRepo ? 'disabled' : ''}`;
+    crumbExec.className = `wizard-crumb ${step === 'execution' ? 'active' : ''} ${!selectedIssue ? 'disabled' : ''}`;
+
+    document.getElementById('resetSelectionBtn').style.display = selectedRepo ? 'block' : 'none';
+  }
+
+  function resetToRepos() {
+    selectedRepo = null;
+    selectedIssue = null;
+    document.getElementById('crumbRepoName').innerText = '';
+    document.getElementById('crumbIssueNum').innerText = '';
+    renderRepos();
+    goToStep('repos');
+  }
+
+  // Render Step 1 Repositories
+  function renderRepos() {
+    const container = document.getElementById('repoGridContainer');
+    const query = (document.getElementById('repoSearchInput')?.value || '').toLowerCase();
+
+    const filtered = REPOS.filter(r => {
+      const matchSearch = !query || r.nameWithOwner.toLowerCase().includes(query) || r.description.toLowerCase().includes(query);
+      const matchFilter = repoFilter === 'all' || (repoFilter === 'public' && !r.isPrivate) || (repoFilter === 'private' && r.isPrivate);
+      return matchSearch && matchFilter;
+    });
+
+    container.innerHTML = filtered.map(r => `
+      <div class="repo-card ${selectedRepo?.nameWithOwner === r.nameWithOwner ? 'selected' : ''}" onclick="selectRepo('${r.nameWithOwner}')">
+        <div>
+          <div class="repo-card-header">
+            <div class="repo-card-title">
+              <span style="color: var(--g-blue);">📁</span>
+              <span>${r.nameWithOwner}</span>
+            </div>
+            <span class="${r.isPrivate ? 'badge-private' : 'badge-public'}">${r.isPrivate ? '🔒 Private' : '🌐 Public'}</span>
+          </div>
+          <p class="repo-card-desc">${r.description}</p>
+        </div>
+        <div class="repo-card-footer">
+          <span style="display: flex; align-items: center; gap: 6px;">
+            <span style="width: 7px; height: 7px; border-radius: 50%; background: var(--g-green);"></span>
+            ${r.issues.length} Open Issues
+          </span>
+          <div class="repo-card-action">
+            <span>Select</span>
+            <span>→</span>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function filterRepos() {
+    renderRepos();
+  }
+
+  function setRepoFilter(type) {
+    repoFilter = type;
+    ['filterRepoAll', 'filterRepoPub', 'filterRepoPriv'].forEach(id => {
+      document.getElementById(id).className = 'btn btn-sm btn-ghost';
+    });
+    if (type === 'all') document.getElementById('filterRepoAll').className = 'btn btn-sm btn-primary';
+    if (type === 'public') document.getElementById('filterRepoPub').className = 'btn btn-sm btn-primary';
+    if (type === 'private') document.getElementById('filterRepoPriv').className = 'btn btn-sm btn-primary';
+    renderRepos();
+  }
+
+  function selectRepo(nameWithOwner) {
+    selectedRepo = REPOS.find(r => r.nameWithOwner === nameWithOwner);
+    document.getElementById('crumbRepoName').innerText = `(${selectedRepo.nameWithOwner.split('/')[1]})`;
+    document.getElementById('activeRepoTitle').innerText = selectedRepo.nameWithOwner;
+    document.getElementById('activeRepoVisibility').innerText = selectedRepo.isPrivate ? '🔒 Private' : '🌐 Public';
+    document.getElementById('activeRepoVisibility').className = selectedRepo.isPrivate ? 'badge-private' : 'badge-public';
+    document.getElementById('issueCountBadge').innerText = selectedRepo.issues.length;
+
+    // Render Issues for Step 2
+    renderIssues();
+    goToStep('issues');
+  }
+
+  // Render Step 2 Issues
+  function renderIssues() {
+    const listContainer = document.getElementById('issueListContainer');
+    if (!selectedRepo || selectedRepo.issues.length === 0) {
+      listContainer.innerHTML = `<div style="text-align:center; padding: 30px; color: var(--text-muted);">No open issues in this repository.</div>`;
+      renderIssuePreview(null);
+      return;
+    }
+
+    listContainer.innerHTML = selectedRepo.issues.map(issue => `
+      <div class="issue-card-rich ${selectedIssue?.number === issue.number ? 'selected' : ''}" onclick="selectIssue(${issue.number})">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+          <div style="font-weight: 700; color: var(--text-primary);">
+            <span style="color: var(--g-blue);">#${issue.number}</span> ${issue.title}
+          </div>
+          <span style="font-size: 10px; font-weight: 700; color: var(--g-green); background: var(--g-green-subtle); padding: 1px 6px; border-radius: 4px;">Open</span>
+        </div>
+        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+          Opened by @${issue.author}
+        </div>
+        <div style="display: flex; gap: 4px; margin-top: 6px;">
+          ${issue.labels.map(l => `<span class="label-tag">${l}</span>`).join('')}
+        </div>
+      </div>
+    `).join('');
+
+    // Default select first issue if none selected
+    if (!selectedIssue && selectedRepo.issues.length > 0) {
+      selectIssue(selectedRepo.issues[0].number);
+    } else {
+      renderIssuePreview(selectedIssue);
+    }
+  }
+
+  function selectIssue(num) {
+    selectedIssue = selectedRepo.issues.find(i => i.number === num);
+    renderIssues();
+    renderIssuePreview(selectedIssue);
+  }
+
+  function renderIssuePreview(issue) {
+    const container = document.getElementById('issuePreviewContent');
+    if (!issue) {
+      container.innerHTML = `<div style="text-align:center; padding: 40px; color: var(--text-muted);">Select an issue on the left to preview details.</div>`;
+      return;
+    }
+
+    container.innerHTML = `
+      <div style="display: flex; flex-direction: column; height: 100%; justify-content: space-between;">
+        <div>
+          <div style="font-size: 11px; color: var(--g-blue); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Selected Issue Details</div>
+          <h3 style="font-size: 16px; font-weight: 800; margin-top: 4px;">#${issue.number}: ${issue.title}</h3>
+          <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+            Opened by <strong>@${issue.author}</strong> on ${new Date(issue.created_at).toLocaleDateString()}
+          </div>
+          <div style="display: flex; gap: 6px; margin-top: 10px;">
+            ${issue.labels.map(l => `<span class="label-tag">${l}</span>`).join('')}
+          </div>
+
+          <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-top: 16px;">Problem Statement</div>
+          <div class="issue-body-rendered">${issue.body}</div>
+        </div>
+
+        <div style="background: var(--bg-surface-elev); padding: 14px; border-radius: 8px; border: 1px solid var(--border-subtle); margin-top: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <div>
+              <div style="font-weight: 700; font-size: 13px;">Ready to solve Issue #${issue.number}?</div>
+              <div style="color: var(--text-muted); font-size: 11px;">Launches 4-stage pipeline (Planner → Coder → Tester → Reviewer).</div>
+            </div>
+            <button class="btn btn-primary" onclick="launchExecutionFromIssue(${issue.number})">
+              🚀 Start Pipeline on #${issue.number} →
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function launchExecutionFromIssue(num) {
+    selectedIssue = selectedRepo.issues.find(i => i.number === num);
+    document.getElementById('crumbIssueNum').innerText = `(#${selectedIssue.number})`;
+    document.getElementById('executionActiveHeader').innerText = `Issue #${selectedIssue.number}: ${selectedIssue.title}`;
+    goToStep('execution');
+  }
+
+  // Work Tabs in Execution View
+  function switchWorkTab(tab) {
+    document.getElementById('workViewTerm').style.display = tab === 'term' ? 'block' : 'none';
+    document.getElementById('workViewDiff').style.display = tab === 'diff' ? 'block' : 'none';
+    document.getElementById('workViewPlan').style.display = tab === 'plan' ? 'block' : 'none';
+
+    document.getElementById('tabBtnTerm').className = `work-tab-btn ${tab === 'term' ? 'active' : ''}`;
+    document.getElementById('tabBtnDiff').className = `work-tab-btn ${tab === 'diff' ? 'active' : ''}`;
+    document.getElementById('tabBtnPlan').className = `work-tab-btn ${tab === 'plan' ? 'active' : ''}`;
+  }
+
+  // Step 3 Progressive Execution Simulation
+  function toggleSimFail() {
+    forceFailTest = !forceFailTest;
+    const btn = document.getElementById('btnSimFail');
+    if (forceFailTest) {
+      btn.innerText = '⚡ Test Failure Injected (Active)';
+      btn.style.background = 'var(--g-red)';
+      btn.style.color = '#FFF';
+    } else {
+      btn.innerText = '⚡ Inject Test Failure (Demo Repair)';
+      btn.style.background = 'var(--g-red-subtle)';
+      btn.style.color = 'var(--g-red)';
+    }
+  }
+
+  function logTerm(msg, type = 'info') {
+    const term = document.getElementById('terminalOutput');
+    const row = document.createElement('div');
+    row.className = 'log-line';
+    const now = new Date();
+    const timeStr = `${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}.${Math.floor(now.getMilliseconds() / 100)}`;
+
+    let cls = 'log-info';
+    if (type === 'action') cls = 'log-action';
+    if (type === 'success') cls = 'log-success';
+    if (type === 'error') cls = 'log-error';
+    if (type === 'dim') cls = 'log-dim';
+
+    row.innerHTML = `<span class="log-ts">[${timeStr}]</span><span class="${cls}">${msg}</span>`;
+    term.appendChild(row);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  async function runPipeline() {
+    if (isRunning) return;
+    isRunning = true;
+    const btn = document.getElementById('btnStartPipeline');
+    btn.disabled = true;
+    btn.innerText = '⏳ Executing Pipeline...';
+
+    // Reset Deliverables
+    for (let i = 1; i <= 12; i++) {
+      document.getElementById(`chk${i}`).innerText = '○';
+      document.getElementById(`chk${i}`).style.color = 'var(--text-muted)';
+    }
+
+    logTerm(`Starting Autonomous GitHub Coding Pipeline for #${selectedIssue.number}...`, 'action');
+
+    // ------------------------------------
+    // STAGE 1: PLANNER (Google Blue)
+    // ------------------------------------
+    document.getElementById('stepNode1').className = 'stepper-node stage-planner active';
+    document.getElementById('cardStage1').className = 'stage-disclosure-card active';
+    document.getElementById('statusBadge1').innerText = 'Analyzing';
+    document.getElementById('statusBadge1').style.background = 'var(--g-blue-subtle)';
+    document.getElementById('statusBadge1').style.color = 'var(--g-blue)';
+
+    logTerm('Ingesting GitHub issue description and comments...', 'info');
+    await sleep(700);
+    document.getElementById('chk1').innerText = '✓';
+    document.getElementById('chk1').style.color = 'var(--g-green)';
+
+    logTerm('Performing AST codebase scan and mapping dependency graph...', 'info');
+    await sleep(800);
+    document.getElementById('chk2').innerText = '✓';
+    document.getElementById('chk2').style.color = 'var(--g-green)';
+
+    logTerm('✓ Selected target files: server.py, agent.py', 'success');
+    await sleep(500);
+    document.getElementById('chk3').innerText = '✓';
+    document.getElementById('chk3').style.color = 'var(--g-green)';
+
+    document.getElementById('stepNode1').className = 'stepper-node stage-planner done';
+    document.getElementById('cardStage1').className = 'stage-disclosure-card done';
+    document.getElementById('statusBadge1').innerText = 'Complete';
+    document.getElementById('statusBadge1').style.background = 'var(--g-green-subtle)';
+    document.getElementById('statusBadge1').style.color = 'var(--g-green)';
+
+    // ------------------------------------
+    // STAGE 2: CODER (Google Yellow)
+    // ------------------------------------
+    document.getElementById('stepNode2').className = 'stepper-node stage-coder active';
+    document.getElementById('cardStage2').className = 'stage-disclosure-card stage-2 active';
+    document.getElementById('statusBadge2').innerText = 'Generating';
+
+    logTerm('Invoking OmniRoute Coder with <<<FILE_START>>> markers...', 'action');
+    await sleep(800);
+    document.getElementById('chk4').innerText = '✓';
+    document.getElementById('chk4').style.color = 'var(--g-green)';
+
+    logTerm('Writing generated changes to server.py (Path traversal verified: SAFE)...', 'info');
+    await sleep(700);
+    document.getElementById('chk5').innerText = '✓';
+    document.getElementById('chk5').style.color = 'var(--g-green)';
+
+    logTerm('✓ Patch generated: +14 lines, -4 lines in server.py', 'success');
+    await sleep(500);
+    document.getElementById('chk6').innerText = '✓';
+    document.getElementById('chk6').style.color = 'var(--g-green)';
+
+    document.getElementById('stepNode2').className = 'stepper-node stage-coder done';
+    document.getElementById('cardStage2').className = 'stage-disclosure-card stage-2 done';
+    document.getElementById('statusBadge2').innerText = 'Complete';
+    document.getElementById('statusBadge2').style.background = 'var(--g-green-subtle)';
+    document.getElementById('statusBadge2').style.color = 'var(--g-green)';
+
+    // ------------------------------------
+    // STAGE 3: TESTER & AUTO-REPAIR (Google Red)
+    // ------------------------------------
+    document.getElementById('stepNode3').className = 'stepper-node stage-tester active';
+    document.getElementById('cardStage3').className = 'stage-disclosure-card stage-3 active';
+    document.getElementById('statusBadge3').innerText = 'Testing';
+
+    logTerm('Discovered Pytest suite: python -m pytest tests/', 'info');
+    await sleep(600);
+    document.getElementById('chk7').innerText = '✓';
+    document.getElementById('chk7').style.color = 'var(--g-green)';
+
+    if (forceFailTest) {
+      logTerm('❌ FAILED: tests/test_server.py::test_concurrency - AssertionError: lock collision', 'error');
+      document.getElementById('repairAlert').style.display = 'flex';
+      document.getElementById('repairAttemptCount').innerText = '1';
+
+      logTerm('🔧 Auto-Repair Loop Active: Re-prompting OmniRoute with test traceback...', 'action');
+      await sleep(1400);
+
+      logTerm('OmniRoute returned repaired mutex lock patch for server.py', 'success');
+      logTerm('✓ Re-running pytest suite (Attempt 2)...', 'info');
+      await sleep(800);
+
+      logTerm('🧪 pytest: 14 passed, 0 failed in 0.42s', 'success');
+      document.getElementById('repairAlert').style.display = 'none';
+      forceFailTest = false;
+      document.getElementById('btnSimFail').innerText = '⚡ Inject Test Failure (Demo Repair)';
+      document.getElementById('btnSimFail').style.background = 'var(--g-red-subtle)';
+      document.getElementById('btnSimFail').style.color = 'var(--g-red)';
+    } else {
+      logTerm('🧪 pytest: 14 passed in 0.38s', 'success');
+      await sleep(700);
+    }
+
+    document.getElementById('chk8').innerText = '✓';
+    document.getElementById('chk8').style.color = 'var(--g-green)';
+    document.getElementById('chk9').innerText = '✓';
+    document.getElementById('chk9').style.color = 'var(--g-green)';
+
+    document.getElementById('stepNode3').className = 'stepper-node stage-tester done';
+    document.getElementById('cardStage3').className = 'stage-disclosure-card stage-3 done';
+    document.getElementById('statusBadge3').innerText = 'Passed';
+    document.getElementById('statusBadge3').style.background = 'var(--g-green-subtle)';
+    document.getElementById('statusBadge3').style.color = 'var(--g-green)';
+
+    // ------------------------------------
+    // STAGE 4: REVIEWER & PR (Google Green)
+    // ------------------------------------
+    document.getElementById('stepNode4').className = 'stepper-node stage-reviewer active';
+    document.getElementById('cardStage4').className = 'stage-disclosure-card stage-4 active';
+    document.getElementById('statusBadge4').innerText = 'Creating PR';
+
+    logTerm(`Creating git feature branch: fix/issue-${selectedIssue.number}...`, 'info');
+    await sleep(600);
+    document.getElementById('chk10').innerText = '✓';
+    document.getElementById('chk10').style.color = 'var(--g-green)';
+
+    const prUrl = `https://github.com/${selectedRepo.nameWithOwner}/pull/${selectedIssue.number + 10}`;
+    logTerm(`🎉 PULL REQUEST CREATED: ${prUrl}`, 'success');
+    await sleep(600);
+    document.getElementById('chk11').innerText = '✓';
+    document.getElementById('chk11').style.color = 'var(--g-green)';
+
+    logTerm('Syncing Obsidian Second Brain Vault: Indexed Run Note & WikiLinks.', 'success');
+    await sleep(400);
+    document.getElementById('chk12').innerText = '✓';
+    document.getElementById('chk12').style.color = 'var(--g-green)';
+
+    document.getElementById('stepNode4').className = 'stepper-node stage-reviewer done';
+    document.getElementById('cardStage4').className = 'stage-disclosure-card stage-4 done';
+    document.getElementById('statusBadge4').innerText = 'PR Merged / Open';
+    document.getElementById('statusBadge4').style.background = 'var(--g-green-subtle)';
+    document.getElementById('statusBadge4').style.color = 'var(--g-green)';
+
+    btn.disabled = false;
+    btn.innerText = '✓ Pipeline Finished';
+    isRunning = false;
+  }
+
+  // ==========================================================================
+  // OBSIDIAN GRAPH 2D CANVAS VISUALIZER
+  // ==========================================================================
+  let canvas, ctx;
+  const graphNodes = [
+    { id: 'Index', label: '00 - Index', color: '#8AB4F8', x: 220, y: 150, r: 10 },
+    { id: 'Agent', label: 'Agent - Isabelle', color: '#4285F4', x: 130, y: 90, r: 9 },
+    { id: 'Model', label: 'Model - Claude Opus', color: '#FBBC04', x: 310, y: 80, r: 8 },
+    { id: 'Step_Plan', label: 'Step - Planner', color: '#4285F4', x: 80, y: 220, r: 7 },
+    { id: 'Step_Code', label: 'Step - Coder', color: '#FBBC04', x: 170, y: 260, r: 7 },
+    { id: 'Step_Test', label: 'Step - Tester', color: '#EA4335', x: 280, y: 250, r: 7 },
+    { id: 'Step_Review', label: 'Step - Reviewer', color: '#34A853', x: 380, y: 200, r: 7 },
+    { id: 'PR', label: 'PR #142', color: '#34A853', x: 350, y: 300, r: 9 },
+  ];
+
+  const graphEdges = [
+    { from: 'Index', to: 'Agent' },
+    { from: 'Index', to: 'Model' },
+    { from: 'Agent', to: 'Step_Plan' },
+    { from: 'Step_Plan', to: 'Step_Code' },
+    { from: 'Step_Code', to: 'Step_Test' },
+    { from: 'Step_Test', to: 'Step_Review' },
+    { from: 'Step_Review', to: 'PR' },
+    { from: 'Model', to: 'Step_Plan' },
+    { from: 'Model', to: 'Step_Code' },
+  ];
+
+  function initGraph() {
+    canvas = document.getElementById('obsidianCanvas');
+    if (!canvas) return;
+    ctx = canvas.getContext('2d');
+    resizeGraphCanvas();
+    window.addEventListener('resize', resizeGraphCanvas);
+  }
+
+  function resizeGraphCanvas() {
+    if (!canvas || !canvas.parentElement) return;
+    canvas.width = canvas.parentElement.clientWidth * window.devicePixelRatio;
+    canvas.height = canvas.parentElement.clientHeight * window.devicePixelRatio;
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    drawGraph();
+  }
+
+  function drawGraph() {
+    if (!canvas || !ctx) return;
+    const w = canvas.parentElement.clientWidth;
+    const h = canvas.parentElement.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+
+    // Draw Edges
+    ctx.lineWidth = 1.5;
+    graphEdges.forEach(edge => {
+      const source = graphNodes.find(n => n.id === edge.from);
+      const target = graphNodes.find(n => n.id === edge.to);
+      if (source && target) {
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(source.x, source.y);
+        ctx.lineTo(target.x, target.y);
+        ctx.stroke();
+      }
+    });
+
+    // Draw Nodes
+    graphNodes.forEach(node => {
+      ctx.fillStyle = node.color;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Halo ring
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Label
+      ctx.fillStyle = 'rgba(240, 244, 248, 0.85)';
+      ctx.font = '9.5px JetBrains Mono, monospace';
+      ctx.fillText(node.label, node.x - (node.label.length * 2.8), node.y + node.r + 12);
+    });
+  }
+</script>

@@ -1,31 +1,59 @@
 export default function Navbar({ user, connected }) {
   return (
-    <nav className="navbar">
-      <div className="navbar-brand">
-        <div className="brand-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
-          </svg>
+    <>
+      <div className="google-gradient-bar" />
+      <nav className="navbar">
+        <div className="navbar-brand">
+          <div className="google-logo-cluster">
+            {/* Google Quad-Color Quad-Dot SVG */}
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <circle cx="7" cy="7" r="4" fill="var(--g-blue)" />
+              <circle cx="17" cy="7" r="4" fill="var(--g-red)" />
+              <circle cx="7" cy="17" r="4" fill="var(--g-yellow)" />
+              <circle cx="17" cy="17" r="4" fill="var(--g-green)" />
+            </svg>
+          </div>
+          <div className="brand-text">
+            <h1>
+              Isabelle
+              <span className="brand-badge">Agent v2.4</span>
+            </h1>
+            <span>Autonomous GitHub Coding Engine • Second Brain</span>
+          </div>
         </div>
-        <div className="brand-text">
-          <h1>Side-Kick Agent</h1>
-          <span>Autonomous Code Engine</span>
-        </div>
-      </div>
 
-      <div className="navbar-user">
-        {connected && <div className="status-dot" title="Backend connected" />}
-        {!connected && <div className="status-dot" style={{ background: 'var(--danger)', boxShadow: '0 0 8px rgba(239,68,68,0.5)' }} title="Backend offline" />}
-        {user?.authenticated && (
-          <>
-            <span className="user-name">{user.name || user.login}</span>
-            {user.avatar_url && <img src={user.avatar_url} alt="avatar" className="user-avatar" />}
-          </>
-        )}
-        {user && !user.authenticated && (
-          <span className="user-name" style={{ color: 'var(--warning)' }}>GitHub not authenticated</span>
-        )}
-      </div>
-    </nav>
+        <div className="navbar-actions">
+          <div className={`connection-pill ${connected ? 'online' : 'offline'}`}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: connected ? 'var(--g-green)' : 'var(--g-red)',
+                boxShadow: connected ? '0 0 8px var(--g-green)' : '0 0 8px var(--g-red)',
+              }}
+            />
+            {connected ? 'FastAPI Connected' : 'Server Offline'}
+          </div>
+
+          {user?.authenticated && (
+            <div className="user-profile-badge">
+              {user.avatar_url && (
+                <img src={user.avatar_url} alt={user.login} className="user-avatar" />
+              )}
+              <span className="user-name">{user.name || user.login}</span>
+            </div>
+          )}
+
+          {user && !user.authenticated && (
+            <div className="user-profile-badge" style={{ borderColor: 'var(--g-yellow)' }}>
+              <span style={{ fontSize: 12, color: 'var(--g-yellow)', fontWeight: 600 }}>
+                GitHub CLI: Not Logged In
+              </span>
+            </div>
+          )}
+        </div>
+      </nav>
+    </>
   )
 }
