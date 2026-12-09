@@ -856,6 +856,7 @@ def run_command(command, repo_dir=None):
         capture_output=True,
         text=True,
         cwd=base_path,
+        timeout=300,
     )
     return {
         "stdout": result.stdout,
@@ -956,7 +957,26 @@ def detect_test_command(repo_dir=None):
 
     package_json = Path(base, "package.json")
     if package_json.exists():
-        return "npm test"
+        try:
+            package = json.loads(package_json.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            package = {}
+
+        scripts = package.get("scripts", {})
+        if "test" in scripts:
+            test_script = str(scripts["test"]).lower()
+            if "vitest" in test_script and " run" not in test_script:
+                return "npm test -- --run"
+            return "npm test"
+
+        dependencies = {
+            **package.get("dependencies", {}),
+            **package.get("devDependencies", {}),
+        }
+        if "vitest" in dependencies:
+            return "npx vitest run"
+        if "jest" in dependencies:
+            return "npx jest"
 
     return None
 
@@ -988,6 +1008,25 @@ def run_tests(repo_dir=None):
         })
 
     print(f"   Command: {command}")
+
+    package_json = Path(active_path, "package.json")
+    if package_json.exists() and command.startswith(("npm ", "npx ")):
+        node_modules = Path(active_path, "node_modules")
+        if not node_modules.exists():
+            print("   Dependencies missing. Installing npm dependencies...")
+            install = run_command(
+                "npm install --no-audit --no-fund",
+                repo_dir=active_path,
+            )
+            if install["returncode"] != 0:
+                print((install["stdout"] + "\n" + install["stderr"]).strip())
+                return TestResult({
+                    "passed": False,
+                    "skipped": False,
+                    "output": "npm dependency installation failed:\n"
+                              + (install["stdout"] + "\n" + install["stderr"]).strip(),
+                })
+
     result = run_command(command, repo_dir=active_path)
     output = (result["stdout"] + "\n" + result["stderr"]).strip()
     if output:
@@ -1864,7 +1903,11 @@ Describe the implementation.
             )
 
             brain.log_reviewer_step(repo, issue_number, "", "", success=False)
-            return
+            return {
+                "success": False,
+                "stage": "test",
+                "error": "Maximum repair attempts reached; Pull Request creation cancelled.",
+            }
 
         repaired = (
             repair_from_test_failure(
@@ -1876,14 +1919,23 @@ Describe the implementation.
                 attempt + 1,
             )
         )
+        if not isinstance(repaired, dict):
+            return {
+                "success": False,
+                "stage": "test",
+                "error": "The repair model did not return usable file changes.",
+            }
 
-        changes = repaired[
-            "changes"
-        ]
+        repaired_changes = repaired.get("changes")
+        if not isinstance(repaired_changes, list) or not repaired_changes:
+            return {
+                "success": False,
+                "stage": "test",
+                "error": "The repair model did not produce any file changes.",
+            }
 
-        pr_description = repaired[
-            "pr_description"
-        ]
+        changes = repaired_changes
+        pr_description = repaired.get("pr_description") or "Automated repair for the test failure."
 
         # Log Repair Coder step to Obsidian Second Brain
         brain.log_coder_step(repo, issue_number, changes, pr_description, MODEL, attempt=attempt + 1)
@@ -1901,7 +1953,11 @@ Describe the implementation.
         )
 
         brain.log_reviewer_step(repo, issue_number, "", "", success=False)
-        return
+        return {
+            "success": False,
+            "stage": "test",
+            "error": "Detected tests did not pass.",
+        }
 
     # --------------------------------------------------------
     # 10. FINAL REVIEW
@@ -1943,7 +1999,11 @@ Describe the implementation.
         )
 
         brain.log_reviewer_step(repo, issue_number, "dry-run", "AUTO_PR=false", success=True)
-        return
+        return {
+            "success": True,
+            "stage": "dry-run",
+            "message": "Tests passed. AUTO_PR=false; changes were not pushed.",
+        }
 
     # --------------------------------------------------------
     # 12. AUTONOMOUS PR
@@ -2049,6 +2109,13 @@ Closes #{issue_number}
     print(
         "========================================"
     )
+    return {
+        "success": True,
+        "stage": "pull-request",
+        "message": "Autonomous workflow completed and Pull Request was created.",
+        "pull_request_url": pr_url,
+        "branch": branch_name,
+    }
 
 
 # ============================================================
