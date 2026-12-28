@@ -1,7 +1,7 @@
 ﻿# Autonomous GitHub Coding Agent with Obsidian Second Brain (Side-Kick Agent)
 
 An autonomous AI coding agent system powered by **OmniRoute** and integrated with an **Obsidian Knowledge Graph** as aa Second Brain. Developed by **Ashwin
- Mehta**.
+ Mehta**
 
 ---
 
